@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Set up · Outreach{% endblock %}
+{% block content %}
+<form method="post" action="{{ url_for('team.setup') }}" class="card stack narrow">
+  <h1>Create the admin account</h1>
+  <p class="muted">This page only appears once, before anyone has an account. After this, everyone logs in with their own email and password.</p>
+  <div><label class="lbl" for="setup_password">Setup password</label>
+    <input type="password" id="setup_password" name="setup_password" required>
+    <p class="hint">The ADMIN_PASSWORD value from the .env file.</p></div>
+  <div><label class="lbl" for="name">Your name</label><input type="text" id="name" name="name"></div>
+  <div><label class="lbl" for="email">Your email</label>
+    <input type="email" id="email" name="email" autocomplete="username" required></div>
+  <div><label class="lbl" for="password">New password (at least 10 characters)</label>
+    <input type="password" id="password" name="password" autocomplete="new-password" minlength="10" required></div>
+  <div><label class="lbl" for="password2">Repeat password</label>
+    <input type="password" id="password2" name="password2" autocomplete="new-password" minlength="10" required></div>
+  <div><button class="btn">Create admin account</button></div>
+</form>
+{% endblock %}

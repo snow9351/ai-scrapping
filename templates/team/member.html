@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}{{ "My history" if own else m.label }} · Outreach{% endblock %}
+{% block top %}
+<div class="row between">
+  <div class="row"><h1>{{ "My history" if own else m.label }}</h1>
+    {% if not own %}<span class="badge">{{ m.role }}</span><span class="badge">{{ m.state }}</span>{% endif %}</div>
+  {% if not own %}<a href="{{ url_for('team.home') }}" class="muted">← Dashboard</a>{% endif %}
+</div>
+<p class="muted">{% if own %}{{ m.label }} · {% endif %}{{ m.email }} · joined {{ m.created_at|dt("%Y-%m-%d") }}{% if not own %} · last login {{ m.last_login_at|dt or "never" }}{% endif %}</p>
+{% endblock %}
+{% block content %}
+{% if not own and m.state == "invited" %}
+<section class="card stack">
+  <h2>Invite link</h2>
+  <input type="text" readonly value="{{ invite_base }}{{ m.invite_token }}" onclick="this.select()">
+  <p class="hint">Send this link to {{ m.email }}. It expires {{ m.invite_expires_at|dt }}. They choose their own password there.</p>
+</section>
+{% endif %}
+
+<section class="grid4">
+  {% for label, value in stats.items() %}<div class="card stat"><b>{{ value }}</b><span>{{ label }}</span></div>{% endfor %}
+</section>
+
+<section class="card">
+  <h2>Emails sent per day <span class="muted">(last 30 days · {{ chart.total }} in total · test-mode emails included)</span></h2>
+  {% with title="Emails sent per day by " ~ m.label %}{% include "team/_chart.html" %}{% endwith %}
+</section>
+
+<section class="card">
+  <h2>Messages sent <span class="muted">({{ msg_total }})</span></h2>
+  <p class="muted">Click a subject to read the exact email that was sent.</p>
+  {% with picked=none, show_member=false %}{% include "team/_messages.html" %}{% endwith %}
+</section>
+
+<section class="card">
+  <h2>Campaigns</h2>
+  {% if not campaigns %}<p class="muted">No campaigns yet.</p>{% else %}
+  <table>
+    <tr><th>Name</th><th>Status</th><th>Sent</th><th>Created</th></tr>
+    {% for c in campaigns %}
+    <tr><td><a href="{{ url_for('sender.campaign_detail', campaign_id=c.id) }}">{{ c.name }}</a></td>
+      <td><span class="badge">{{ c.status }}</span></td><td>{{ sent_by_campaign.get(c.id, 0) }}</td>
+      <td class="muted">{{ c.created_at|dt("%Y-%m-%d") }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Activity</h2>
+  {% if not activity %}<p class="muted">Nothing yet.</p>{% else %}
+  <table>
+    <tr><th>When</th><th>What</th><th>Details</th></tr>
+    {% for a in activity %}
+    <tr><td class="muted" style="white-space:nowrap">{{ a.created_at|dt }}</td>
+      <td>{{ labels.get(a.action, a.action) }}</td><td class="muted">{{ a.detail or "" }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+
+{% if not own and not m.deleted_at %}
+<section class="card row">
+  {% if m.active %}
+    <form method="post" action="{{ url_for('team.member_op', user_id=m.id, op='reinvite') }}"><button class="btn2">New invite link (reset password)</button></form>
+    {% if m.is_admin %}
+      <form method="post" action="{{ url_for('team.member_op', user_id=m.id, op='make-member') }}"><button class="btn2">Make member</button></form>
+    {% else %}
+      <form method="post" action="{{ url_for('team.member_op', user_id=m.id, op='make-admin') }}"><button class="btn2">Make admin</button></form>
+    {% endif %}
+    <form method="post" action="{{ url_for('team.member_op', user_id=m.id, op='disable') }}"><button class="btn2 danger">Disable login</button></form>
+  {% else %}
+    <form method="post" action="{{ url_for('team.member_op', user_id=m.id, op='enable') }}"><button class="btn2">Enable login</button></form>
+  {% endif %}
+  {% if m.id != current_user.id %}
+    <form method="post" action="{{ url_for('team.member_op', user_id=m.id, op='delete') }}"
+          onsubmit="return confirm('Delete {{ m.email }}? Their login and senders are removed. Emails they already sent are kept.');">
+      <button class="btn2 danger">Delete member</button></form>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

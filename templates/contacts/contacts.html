@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Contacts · Outreach{% endblock %}
+{% block top %}
+<div class="row between">
+  <h1>Contacts <span class="muted" style="font-size:15px">({{ total }})</span></h1>
+  <form method="get" action="{{ url_for('contacts.contacts') }}" class="row">
+    {% if job %}<input type="hidden" name="job" value="{{ job }}">{% endif %}
+    <input type="text" name="q" value="{{ q }}" placeholder="Search name, email, company, location…" style="width:280px">
+    <button class="btn2">Search</button>
+  </form>
+</div>
+{% endblock %}
+{% block content %}
+{% if job_name %}<p>Showing contacts from fetch <b>{{ job_name }}</b>. <a href="{{ url_for('contacts.contacts') }}">Show all</a></p>{% endif %}
+
+<div class="grid2">
+  <form method="post" action="{{ url_for('contacts.add_contact') }}" class="card stack">
+    <h2>Add a contact manually</h2>
+    <div class="row">
+      <input type="email" name="email" placeholder="Email (required)" required style="flex:2;min-width:200px">
+      <input type="text" name="full_name" placeholder="Full name" style="flex:1;min-width:140px">
+      <input type="text" name="company" placeholder="Company" style="flex:1;min-width:140px">
+    </div>
+    <div><button class="btn">Add contact</button></div>
+  </form>
+  <form method="post" action="{{ url_for('contacts.import_csv') }}" enctype="multipart/form-data" class="card stack">
+    <h2>Import CSV</h2>
+    <input type="file" name="file" accept=".csv,text/csv" required>
+    <div><button class="btn2">Import CSV</button></div>
+  </form>
+</div>
+
+<div class="card">
+  {% if not contacts %}
+    <p class="muted">No contacts yet. Start a fetch on the Dashboard or import a CSV.</p>
+  {% else %}
+  {% set here = request.full_path %}
+  <table>
+    <tr><th>Email</th><th>Name</th><th>Title</th><th>Company</th><th>Location</th><th>LinkedIn</th><th>Status</th><th>Added</th><th></th></tr>
+    {% for c in contacts %}
+    <tr>
+      <td><a href="{{ url_for('contacts.contact_detail', contact_id=c.id) }}">{{ c.email }}</a></td>
+      <td>{{ c.full_name or "" }}</td>
+      <td>{{ c.title or "" }}</td>
+      <td>{{ c.company or "" }}</td>
+      <td class="muted">{{ c.location or "" }}</td>
+      <td>{% if c.linkedin_url %}<a href="{{ c.linkedin_url }}" target="_blank" rel="noreferrer">Profile</a>{% endif %}</td>
+      <td><span class="badge">{{ c.status }}</span></td>
+      <td class="muted" style="white-space:nowrap">{{ c.created_at|dt("%Y-%m-%d") }}</td>
+      <td style="white-space:nowrap;text-align:right">
+        {% if c.status == "active" %}
+        <form class="inline" method="post" action="{{ url_for('contacts.change_contact', contact_id=c.id, op='optout') }}">
+          <input type="hidden" name="back" value="{{ here }}"><button class="link">Opt out</button></form>
+        {% endif %}
+        <form class="inline" method="post" action="{{ url_for('contacts.change_contact', contact_id=c.id, op='delete') }}">
+          <input type="hidden" name="back" value="{{ here }}"><button class="link danger">Delete</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</div>
+
+{% if pages > 1 %}
+<div class="row">
+  {% if page > 1 %}<a class="btn2" href="{{ url_for('contacts.contacts', q=q, job=job, page=page-1) }}">Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a class="btn2" href="{{ url_for('contacts.contacts', q=q, job=job, page=page+1) }}">Next</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Join · Outreach{% endblock %}
+{% block content %}
+{% if not user %}
+<div class="card narrow"><h1>Link not valid</h1>
+  <p>This invite link has expired or was already used. Ask your admin for a new one.</p>
+  <p><a href="{{ url_for('team.login') }}">Go to log in</a></p></div>
+{% else %}
+<form method="post" action="{{ url_for('team.accept_invite', token=user.invite_token) }}" class="card stack narrow">
+  <h1>Join Outreach</h1>
+  <p>You're joining as <b>{{ user.email }}</b>. Choose a password to finish.</p>
+  <div><label class="lbl" for="name">Your name</label>
+    <input type="text" id="name" name="name" value="{{ user.name or '' }}"></div>
+  <div><label class="lbl" for="password">Password (at least 10 characters)</label>
+    <input type="password" id="password" name="password" autocomplete="new-password" minlength="10" required></div>
+  <div><label class="lbl" for="password2">Repeat password</label>
+    <input type="password" id="password2" name="password2" autocomplete="new-password" minlength="10" required></div>
+  <div><button class="btn">Create my account</button></div>
+</form>
+{% endif %}
+{% endblock %}

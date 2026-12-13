@@ -1,0 +1,93 @@
+# Outreach (Python)
+
+An admin panel for you and your team. It finds contacts through the ContactOut API and sends email campaigns automatically through Gmail or Brevo.
+
+It's built with Flask, SQLAlchemy and SQLite, and the pages are plain HTML.
+
+## Start
+
+```cmd
+cd "D:\winner\email marketing\outreach_py"
+venv\Scripts\activate
+python app.py
+```
+
+Open **http://localhost:5000**. The first time, you create the admin account (the setup page asks for `ADMIN_PASSWORD` from `.env`). After that, everyone logs in with their own email and password. Admins add members on the Dashboard and send them an invite link.
+
+Keep the window open. Fetching and sending run in the background only while the app is running. Press Ctrl+C to stop.
+
+## Project layout
+
+Each feature lives in its own folder (package). A package has its own tables (`models.py`), logic (`service.py`), background work (`worker.py`) and pages (`routes.py`).
+
+```
+app.py                 starts the site and both background workers
+import_csv.py          import a CSV from the command line
+
+core/                  shared by everything
+  config.py            loads .env
+  db.py                database connection, creates and upgrades tables
+  web.py               small form helpers
+
+contacts/              the people database
+  models.py            Contact, Suppression (opt-out list)
+  service.py           save, search, opt out, CSV parsing
+  routes.py            /contacts pages
+
+fetcher/               ContactOut
+  contactout.py        ContactOut API client
+  models.py            FetchJob, SearchRun
+  worker.py            background fetch worker (one page per step)
+  routes.py            Dashboard (/) and fetch controls
+
+sender/                email
+  models.py            Sender (From accounts), Campaign, EmailMessage
+  service.py           compliance checks, email text, recipients, daily limits
+  worker.py            background send worker (rate and daily limits)
+  routes.py            /campaigns, /senders, public /unsubscribe
+
+team/                  members
+  models.py            User, Activity (who did what)
+  auth.py              login sessions, admin-only pages, brute-force lockout
+  service.py           activity log, per-member statistics
+  chart.py             emails-per-day bar chart (plain SVG)
+  routes.py            /login, /setup, /invite/<token>, Dashboard (/), /members/<id>
+  providers/           how emails are actually sent
+    gmail.py           Gmail / Google Workspace (SMTP + App Password)
+    brevo.py           Brevo API
+    log.py             test mode (prints instead of sending)
+
+templates/<package>/   HTML pages for each package
+static/                stylesheet
+```
+
+**How the packages depend on each other:** `contacts` uses no other package. `fetcher` and `sender` both use `contacts`, but they don't depend on each other's logic. The Dashboard reads some counts from `sender`.
+
+**Adding things:**
+- **A new email provider** (for example Amazon SES or Outlook): add a file in `sender/providers/` with a `send(email, sender)` function, and list it in `METHODS` in `sender/providers/__init__.py`.
+- **A new contact source** (another API): add a new package next to `fetcher/` that calls `contacts.service.save_contacts()`.
+- **A new feature** (for example reply tracking): add a new package with its own `models.py` and `routes.py`. Then register its blueprint in `app.py` and import its models in `core/db.py`'s `init_db()`.
+
+## Pages
+
+| Page | What it does |
+|---|---|
+| Dashboard (admins) | Team totals, emails sent per day, every member with their numbers, recent activity, **Add a member**. Click a member for their own chart, campaigns and full history. |
+| Scraper | ContactOut credits, the **Start a fetch** form, fetch jobs with Pause/Resume/Stop. |
+| Contacts | Search, add by hand, import CSV, opt out and delete. Click an email to see the full profile. |
+| Campaigns | Every address the team can still send to, and your campaigns. Open one, tick recipients, **Start sending**. |
+| Senders | Your From accounts: Gmail (App Password) or Brevo, with Reply-To and a daily limit. **Test login** checks the password. |
+| /unsubscribe/&lt;token&gt; | Public opt-out page linked from every email. |
+
+## Sending
+
+- **One email per address, team-wide:** once anyone queues or sends to an address, it disappears for everyone. Test-mode ("logged") emails don't count.
+
+- **Test mode:** `MAIL_DRIVER=log` prints emails in the terminal. Set `MAIL_DRIVER=live` to really send.
+- **Required by CAN-SPAM:** `SENDER_POSTAL_ADDRESS` (a full street address) and a public `APP_URL`, so the unsubscribe links work for recipients.
+- **Speed:** `SEND_RATE_PER_MINUTE` limits all campaigns together. Each sender's daily limit counts the last 24 hours.
+
+## Notes
+
+- **Network access:** with `HOST=127.0.0.1`, only this computer can open the site. Before opening it to others, set a strong `ADMIN_PASSWORD`, ideally behind HTTPS.
+- **Database:** to move to PostgreSQL, set `DATABASE_URL` to a `postgresql+psycopg://...` URL and install `psycopg`.

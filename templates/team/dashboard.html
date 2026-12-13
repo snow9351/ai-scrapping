@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Outreach{% endblock %}
+{% block top %}<h1>Dashboard</h1>{% endblock %}
+{% block content %}
+<section class="grid4">
+  {% for label, value in tiles.items() %}<div class="card stat"><b>{{ value }}</b><span>{{ label }}</span></div>{% endfor %}
+</section>
+
+<section class="card">
+  <h2>Emails sent per day, whole team <span class="muted">(last 30 days · {{ chart.total }} in total · test-mode emails included)</span></h2>
+  {% with title="Emails sent per day" %}{% include "team/_chart.html" %}{% endwith %}
+</section>
+
+<section class="card">
+  <h2>Members</h2>
+  <table>
+    <tr><th>Member</th><th>Role</th><th>Status</th><th>Last login</th><th>Emails sent</th><th>Last 30 days</th><th>Queued</th><th>Campaigns</th><th>Fetches</th><th>Contacts added</th><th></th></tr>
+    {% for m, s in members %}
+    <tr>
+      <td><a href="{{ url_for('team.member_detail', user_id=m.id) }}">{{ m.label }}</a>{% if m.name %}<br><span class="muted">{{ m.email }}</span>{% endif %}</td>
+      <td>{{ m.role }}</td>
+      <td><span class="badge">{{ m.state }}</span>
+        {% if m.state == "invited" %}<div><input type="text" readonly value="{{ invite_base }}{{ m.invite_token }}" onclick="this.select()" style="font-size:11px;margin-top:4px;min-width:220px"></div>{% endif %}</td>
+      <td class="muted">{{ m.last_login_at|dt or "never" }}</td>
+      <td>{{ s["Emails sent"] }}</td><td>{{ s["Sent, last 30 days"] }}</td><td>{{ s["Waiting in queue"] }}</td>
+      <td>{{ s["Campaigns"] }}</td><td>{{ s["Fetches"] }}</td><td>{{ s["Contacts added"] }}</td>
+      <td style="text-align:right">{% if m.id != current_user.id %}
+        <form class="inline" method="post" action="{{ url_for('team.member_op', user_id=m.id, op='delete') }}"
+              onsubmit="return confirm('Delete {{ m.email }}? Their login and senders are removed. Emails they already sent are kept.');">
+          <button class="link danger">Delete</button></form>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</section>
+
+<form method="post" action="{{ url_for('team.add_member') }}" class="card stack" style="max-width:640px">
+  <h2>Add a member</h2>
+  <div class="row">
+    <input type="email" name="email" placeholder="their@email.com" required style="flex:2;min-width:200px">
+    <input type="text" name="name" placeholder="Name (optional)" style="flex:1;min-width:140px">
+    <select name="role" style="width:auto"><option value="member">Member</option><option value="admin">Admin</option></select>
+  </div>
+  <div><button class="btn">Add member</button></div>
+  <p class="hint">You get an invite link to send them. They open it, choose a password, and can then log in. Admins can also see this Dashboard and manage members.</p>
+</form>
+
+<section class="card stack" id="messages">
+  <div class="row between">
+    <h2 style="margin:0">Messages sent <span class="muted">({{ msg_total }})</span></h2>
+    <form method="get" action="{{ url_for('team.home') }}#messages" class="row">
+      <label class="lbl" for="member" style="margin:0">Member</label>
+      <select id="member" name="member" style="width:auto" onchange="this.form.submit()">
+        <option value="">Everyone</option>
+        {% for m, s in members %}<option value="{{ m.id }}" {% if picked == m.id %}selected{% endif %}>{{ m.label }}</option>{% endfor %}
+      </select>
+      <noscript><button class="btn2">Show</button></noscript>
+    </form>
+  </div>
+  <p class="muted">Click a subject to read the exact email that person received.</p>
+  {% with show_member=(picked is none) %}{% include "team/_messages.html" %}{% endwith %}
+</section>
+
+<section class="card">
+  <h2>Recent activity</h2>
+  {% if not activity %}<p class="muted">Nothing yet.</p>{% else %}
+  <table>
+    <tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr>
+    {% for a in activity %}
+    <tr><td class="muted" style="white-space:nowrap">{{ a.created_at|dt }}</td>
+      <td>{% if a.user_id in users %}<a href="{{ url_for('team.member_detail', user_id=a.user_id) }}">{{ users[a.user_id].label }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{{ labels.get(a.action, a.action) }}</td><td class="muted">{{ a.detail or "" }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+{% endblock %}

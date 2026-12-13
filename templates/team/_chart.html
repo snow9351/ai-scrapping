@@ -1,0 +1,23 @@
+{# Daily bar chart. Usage: {% with chart=..., title=... %}{% include "team/_chart.html" %}{% endwith %} #}
+<figure class="viz">
+  <svg viewBox="0 0 {{ chart.w }} {{ chart.h }}" role="img" aria-label="{{ title }}: {{ chart.total }} in total">
+    {% for gl in chart.grid %}
+      <line x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ gl.y }}" y2="{{ gl.y }}" class="{{ 'axis' if loop.first else 'grid' }}"/>
+      <text x="{{ chart.left - 6 }}" y="{{ gl.y + 4 }}" text-anchor="end">{{ gl.label }}</text>
+    {% endfor %}
+    {% for b in chart.bars %}
+      <g class="bar">
+        <rect x="{{ b.hit_x }}" y="{{ chart.top }}" width="{{ b.hit_w }}" height="{{ chart.base - chart.top }}" class="hit"><title>{{ b.label }}</title></rect>
+        {% if b.path %}<path d="{{ b.path }}"><title>{{ b.label }}</title></path>{% endif %}
+      </g>
+      {% if b.x_label %}<text x="{{ b.x_mid }}" y="{{ chart.h - 6 }}" text-anchor="middle">{{ b.x_label }}</text>{% endif %}
+    {% endfor %}
+  </svg>
+  <details>
+    <summary class="muted">Show as table</summary>
+    <table>
+      <tr><th>Day</th><th>Emails</th></tr>
+      {% for day, value in chart.points|reverse %}<tr><td>{{ day.strftime("%a %b %d") }}</td><td>{{ value }}</td></tr>{% endfor %}
+    </table>
+  </details>
+</figure>

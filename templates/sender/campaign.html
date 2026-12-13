@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block head %}{% if c.status == "sending" %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
+{% block title %}{{ c.name }} · Outreach{% endblock %}
+{% block top %}<div class="row"><h1>{{ c.name }}</h1><span class="badge">{{ c.status }}</span></div>{% endblock %}
+{% block content %}
+<div class="grid2">
+  <section class="card">
+    <div class="row between"><h2 style="margin:0">Preview</h2>
+      <a class="btn2" href="{{ url_for('sender.campaign_edit', campaign_id=c.id) }}">Edit message &amp; style</a></div>
+    <p><b>From:</b> {% if c.sender %}{{ c.sender.from_name }} &lt;{{ c.sender.email }}&gt;{% else %}<span class="err">no sender chosen</span>{% endif %}<br>
+       {% if c.sender %}<b>Replies go to:</b> {{ c.sender.reply_to or c.sender.email }}<br>{% endif %}
+       <b>Subject:</b> {{ c.subject }}</p>
+    {% if preview_html %}
+    <iframe class="pv" sandbox srcdoc="{{ preview_html }}" title="Email preview"></iframe>
+    <details><summary class="muted">Plain-text version (sent along for apps that don't show designs)</summary>
+      <pre style="font-family:inherit;font-size:14px">{{ preview }}</pre></details>
+    {% else %}
+    <pre style="font-family:inherit;font-size:14px">{{ preview }}</pre>
+    {% endif %}
+  </section>
+
+  <section class="card stack">
+    <h2>Send</h2>
+    <form method="post" action="{{ url_for('sender.campaign_op', campaign_id=c.id, op='sender') }}" class="row">
+      <label class="lbl" for="sender_id" style="margin:0">Send from</label>
+      <select id="sender_id" name="sender_id" style="width:auto">
+        <option value="">— choose —</option>
+        {% for s in senders %}<option value="{{ s.id }}" {% if c.sender_id == s.id %}selected{% endif %}>{{ s.from_name }} &lt;{{ s.email }}&gt;</option>{% endfor %}
+      </select>
+      <button class="btn2">Save</button>
+      <a href="{{ url_for('sender.senders') }}" class="muted">Manage senders</a>
+    </form>
+
+    <div class="row" style="gap:6px">
+      {% for s in ["queued", "sent", "logged", "failed", "skipped"] %}<span class="badge">{{ s }}: {{ counts.get(s, 0) }}</span>{% endfor %}
+    </div>
+    {% if test_mode %}<p class="warn">Test mode (MAIL_DRIVER=log): emails are printed in the terminal, not sent. Set MAIL_DRIVER=live in .env to really send.</p>{% endif %}
+    {% if can_send_error %}<p class="err">{{ can_send_error }}</p>{% endif %}
+    {% if c.error %}<p class="{{ 'warn' if c.status == 'sending' else 'flash error' }}">{{ c.error }}</p>{% endif %}
+
+    {% if c.status == "sending" %}
+      <p><b>Sending automatically</b> in the background, up to {{ rate }} per minute{% if c.sender %} and {{ c.sender.daily_limit }} per 24 hours for {{ c.sender.email }} ({{ used }} used){% endif %}. This page refreshes every 10 seconds.</p>
+      <form method="post" action="{{ url_for('sender.campaign_op', campaign_id=c.id, op='pause') }}">
+        <button class="btn2">Pause sending</button></form>
+    {% else %}
+      <form method="post" action="{{ url_for('sender.campaign_op', campaign_id=c.id, op='start') }}">
+        <button class="btn" {% if not counts.get("queued") or can_send_error %}disabled{% endif %}>Start sending ({{ counts.get("queued", 0) }} queued)</button>
+      </form>
+      {% if c.sender %}<p class="muted">Goes out automatically, up to {{ rate }} per minute and {{ c.sender.daily_limit }} per 24 hours for {{ c.sender.email }} ({{ used }} used in the last 24 hours).</p>{% endif %}
+    {% endif %}
+    {% if counts.get("failed") %}
+    <form method="post" action="{{ url_for('sender.campaign_op', campaign_id=c.id, op='retry') }}">
+      <button class="btn2">Retry {{ counts.get("failed") }} failed</button></form>
+    {% endif %}
+    {% if not counts.get("queued") and not counts.get("failed") and not can_send_error %}<p class="err">Nobody is waiting to be sent. Tick recipients below and click "Add ticked contacts" first.</p>{% endif %}
+    <p class="muted">Opted-out contacts are skipped automatically.</p>
+  </section>
+</div>
+
+{% include "sender/_add_address.html" %}
+
+<section class="card stack">
+  <div class="row between">
+    <h2 style="margin:0">Choose recipients <span class="muted">({{ pick_total }} available · addresses the team already emailed or queued are hidden)</span></h2>
+    <form method="get" action="{{ url_for('sender.campaign_detail', campaign_id=c.id) }}" class="row">
+      <select name="job" style="width:auto">
+        <option value="">All fetches</option>
+        {% for j in jobs %}<option value="{{ j.id }}" {% if job == j.id %}selected{% endif %}>Fetch: {{ j.name }}</option>{% endfor %}
+      </select>
+      <input type="text" name="q" value="{{ q }}" placeholder="Search name, email, company, title…" style="width:260px">
+      <button class="btn2">Filter</button>
+      {% if q or job %}<a href="{{ url_for('sender.campaign_detail', campaign_id=c.id) }}" class="muted">Clear</a>{% endif %}
+    </form>
+  </div>
+
+  {% if not candidates %}
+    <p class="muted">No contacts to add{% if q or job %} for this filter{% endif %}.</p>
+  {% else %}
+  <form method="post" action="{{ url_for('sender.campaign_op', campaign_id=c.id, op='add') }}" id="pickForm">
+    <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="job" value="{{ job or '' }}">
+    <table>
+      <tr><th><input type="checkbox" id="pickAll" title="Tick all on this page"></th>
+        <th>Email</th><th>Name</th><th>Title</th><th>Company</th><th>Location</th></tr>
+      {% for p in candidates %}
+      <tr>
+        <td><input type="checkbox" name="contact_ids" value="{{ p.id }}" class="pick"></td>
+        <td>{% if current_user.is_admin %}<a href="{{ url_for('contacts.contact_detail', contact_id=p.id) }}">{{ p.email }}</a>{% else %}{{ p.email }}{% endif %}</td>
+        <td>{{ p.full_name or "" }}</td><td>{{ p.title or "" }}</td><td>{{ p.company or "" }}</td>
+        <td class="muted">{{ p.location or "" }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    <div class="row" style="margin-top:12px">
+      <button class="btn">Add ticked contacts</button>
+      {% if pages > 1 %}
+        {% if page > 1 %}<a class="btn2" href="{{ url_for('sender.campaign_detail', campaign_id=c.id, q=q or None, job=job, page=page-1) }}">Previous</a>{% endif %}
+        <span class="muted">Page {{ page }} of {{ pages }}</span>
+        {% if page < pages %}<a class="btn2" href="{{ url_for('sender.campaign_detail', campaign_id=c.id, q=q or None, job=job, page=page+1) }}">Next</a>{% endif %}
+      {% endif %}
+    </div>
+  </form>
+  <form method="post" action="{{ url_for('sender.campaign_op', campaign_id=c.id, op='add-all') }}">
+    <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="job" value="{{ job or '' }}">
+    <button class="btn2">Add all {{ pick_total }} {% if q or job %}matching {% endif %}contacts</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Recipients in this campaign (latest 200)</h2>
+  {% if not messages %}<p class="muted">None yet. Choose recipients above.</p>{% else %}
+  <form method="post" action="{{ url_for('sender.campaign_op', campaign_id=c.id, op='remove') }}">
+    <table>
+      <tr><th></th><th>Email</th><th>Name</th><th>Status</th><th>Added by</th><th>Sent</th><th>Error</th></tr>
+      {% for m in messages %}
+      <tr><td>{% if m.status == "queued" %}<input type="checkbox" name="message_ids" value="{{ m.id }}">{% endif %}</td>
+        <td>{{ m.contact.email }}</td><td>{{ m.contact.full_name or "" }}</td>
+        <td><span class="badge">{{ m.status }}</span></td><td class="muted">{{ users[m.user_id].label if m.user_id in users else "" }}</td><td class="muted">{{ m.sent_at|dt }}</td>
+        <td class="err">{{ m.error or "" }}</td></tr>
+      {% endfor %}
+    </table>
+    {% if counts.get("queued") %}<div style="margin-top:12px"><button class="btn2">Remove ticked (not sent yet)</button></div>{% endif %}
+  </form>
+  {% endif %}
+</section>
+
+<script>
+  // "Tick all on this page"
+  document.getElementById("pickAll")?.addEventListener("change", e =>
+    document.querySelectorAll("#pickForm .pick").forEach(b => { b.checked = e.target.checked; }));
+</script>
+{% if request.args.get("created") %}
+<script>localStorage.removeItem("outreach:new-campaign-draft:{{ current_user.id }}");</script>
+{% endif %}
+{% endblock %}

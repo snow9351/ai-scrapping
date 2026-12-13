@@ -1,0 +1,199 @@
+{# Message + design editor with live preview. Must sit inside <form id="editor">.
+   Needs: v (name, subject, body, sender_id, design), senders, fonts, presets.
+   Optional: name_label, pick_first_sender (new campaigns). #}
+{% set d = v.design %}
+<div class="editor">
+  <div class="stack">
+    <div><label class="lbl" for="name">{{ name_label or "Internal name" }}</label>
+      <input type="text" id="name" name="name" value="{{ v.name }}" required maxlength="200"></div>
+    <div><label class="lbl" for="sender_id">Send from</label>
+      {% if senders %}
+      <select id="sender_id" name="sender_id">
+        {% for s in senders %}<option value="{{ s.id }}" {% if s.id == v.sender_id or (pick_first_sender and not v.sender_id and loop.first) %}selected{% endif %}>{{ s.from_name }} &lt;{{ s.email }}&gt;</option>{% endfor %}
+        <option value="" {% if not v.sender_id and not pick_first_sender %}selected{% endif %}>Choose later</option>
+      </select>
+      {% else %}<p class="hint">No senders yet. <a href="{{ url_for('sender.senders') }}">Add one</a> (you can also choose it later).</p>{% endif %}
+    </div>
+    <div><label class="lbl" for="subject">Subject line</label>
+      <input type="text" id="subject" name="subject" value="{{ v.subject }}" required maxlength="200">
+      <p class="hint">Must honestly describe the email (CAN-SPAM).</p></div>
+    <div><label class="lbl" for="body">Message</label>
+      <div class="toolbar" role="toolbar" aria-label="Formatting">
+        <button type="button" data-wrap="**" title="Bold"><b>B</b></button>
+        <button type="button" data-wrap="*" title="Italic"><i>I</i></button>
+        <button type="button" data-link title="Link">Link</button>
+        <button type="button" data-line="# " title="Heading">Heading</button>
+        <button type="button" data-line="- " title="Bullet list">• List</button>
+        <button type="button" data-token="{{ '{{name}}' }}" title="Their first name">+ name</button>
+        <button type="button" data-token="{{ '{{company}}' }}" title="Their company">+ company</button>
+      </div>
+      <textarea id="body" name="body" rows="12" required>{{ v.body }}</textarea>
+      <p class="hint">**bold**, *italic*, [link text](https://…), "# " heading, "- " list. Formatting shows in designed emails;
+        plain-text emails keep it as typed.</p></div>
+
+    <fieldset class="design">
+      <legend>Email style</legend>
+      <div class="checks">
+        <label><input type="radio" name="d_style" value="plain" {% if d.style != "designed" %}checked{% endif %}> Plain text <span class="muted">(looks like a personal email)</span></label>
+        <label><input type="radio" name="d_style" value="designed" {% if d.style == "designed" %}checked{% endif %}> Designed <span class="muted">(colours, header, images)</span></label>
+      </div>
+      <div id="designFields" class="stack" style="margin-top:14px">
+        <div><span class="lbl">Start from a colour preset</span>
+          <div class="row" style="gap:6px">
+            {% for name, p in presets.items() %}
+            <button type="button" class="btn2 preset" data-preset='{{ p|tojson }}'>
+              <span class="swatch" style="background:{{ p.header_bg }}"></span><span class="swatch" style="background:{{ p.page_bg }}"></span>{{ name }}</button>
+            {% endfor %}
+          </div></div>
+        <div class="grid2 tight">
+          <div><label class="lbl" for="d_font">Font</label>
+            <select id="d_font" name="d_font">{% for f in fonts %}<option {% if f == d.font %}selected{% endif %}>{{ f }}</option>{% endfor %}</select></div>
+          <div><label class="lbl" for="d_font_size">Text size (px)</label>
+            <input type="number" id="d_font_size" name="d_font_size" min="12" max="22" value="{{ d.font_size }}"></div>
+        </div>
+        <div class="colors">
+          {% for key, label in [("text_color", "Text"), ("accent", "Links & button"), ("page_bg", "Background"),
+                                ("card_bg", "Message box"), ("header_bg", "Header"), ("header_color", "Header text")] %}
+          <label><input type="color" name="d_{{ key }}" value="{{ d[key] }}"> {{ label }}</label>
+          {% endfor %}
+        </div>
+        <details {% if d.header_title or d.logo_url or d.header_subtitle or d.banner_url %}open{% endif %}>
+          <summary>Header &amp; images</summary>
+          <div class="stack" style="margin-top:10px">
+            <div><label class="lbl" for="d_header_title">Header title</label><input type="text" id="d_header_title" name="d_header_title" value="{{ d.header_title }}" maxlength="200"></div>
+            <div><label class="lbl" for="d_header_subtitle">Header subtitle</label><input type="text" id="d_header_subtitle" name="d_header_subtitle" value="{{ d.header_subtitle }}" maxlength="200"></div>
+            <div><label class="lbl" for="d_logo_url">Logo image link</label><input type="text" id="d_logo_url" name="d_logo_url" value="{{ d.logo_url }}" placeholder="https://…/logo.png"></div>
+            <div><label class="lbl" for="d_banner_url">Wide picture under the header</label><input type="text" id="d_banner_url" name="d_banner_url" value="{{ d.banner_url }}" placeholder="https://…/picture.jpg"></div>
+            <p class="hint">Images must be links that start with https:// (for example from your website or an image host). Many email apps hide images until the reader allows them, so don't put important words only in a picture.</p>
+          </div>
+        </details>
+        <details {% if d.button_text %}open{% endif %}>
+          <summary>Button</summary>
+          <div class="grid2 tight" style="margin-top:10px">
+            <div><label class="lbl" for="d_button_text">Button text</label><input type="text" id="d_button_text" name="d_button_text" value="{{ d.button_text }}" maxlength="200" placeholder="Book a call"></div>
+            <div><label class="lbl" for="d_button_url">Button link</label><input type="text" id="d_button_url" name="d_button_url" value="{{ d.button_url }}" placeholder="https://…"></div>
+          </div>
+        </details>
+        <details {% if d.sig_name %}open{% endif %}>
+          <summary>Signature</summary>
+          <div class="stack" style="margin-top:10px">
+            <div class="grid2 tight">
+              <div><label class="lbl" for="d_sig_name">Name</label><input type="text" id="d_sig_name" name="d_sig_name" value="{{ d.sig_name }}" maxlength="200"></div>
+              <div><label class="lbl" for="d_sig_title">Job title</label><input type="text" id="d_sig_title" name="d_sig_title" value="{{ d.sig_title }}" maxlength="200"></div>
+            </div>
+            <div><label class="lbl" for="d_sig_photo">Photo link</label><input type="text" id="d_sig_photo" name="d_sig_photo" value="{{ d.sig_photo }}" placeholder="https://…/me.jpg"></div>
+          </div>
+        </details>
+      </div>
+    </fieldset>
+  </div>
+
+  <div class="preview">
+    <div class="row between"><span class="lbl" style="margin:0">Preview</span><span class="muted">as Alex Example at Example Co would see it</span></div>
+    <p class="muted" style="margin:6px 0"><b>Subject:</b> <span id="pvSubject">{{ v.subject }}</span></p>
+    <iframe id="pvFrame" sandbox title="Email preview"></iframe>
+  </div>
+</div>
+
+<script>
+(function () {
+  const form = document.getElementById("editor"), frame = document.getElementById("pvFrame");
+  const body = form.elements.body, designBox = document.getElementById("designFields");
+  const draftKey = form.dataset.draftKey;
+
+  // ---- live preview (rendered by the server, exactly like the real email)
+  let timer, seq = 0;
+  function refresh() {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const mine = ++seq;
+      document.getElementById("pvSubject").textContent = form.elements.subject.value;
+      try {
+        const r = await fetch("{{ url_for('sender.preview_email') }}", { method: "POST", body: new FormData(form) });
+        if (r.ok && mine === seq) frame.srcdoc = (await r.json()).html;
+      } catch (e) { /* offline: keep the last preview */ }
+    }, 300);
+  }
+  function showDesign() { designBox.hidden = form.elements.d_style.value !== "designed"; }
+
+  // ---- fill the whole form (templates, drafts)
+  window.editorFill = function (v) {
+    const set = (name, value) => {
+      const el = form.elements[name];
+      if (!el || value === undefined || value === null) return;
+      if (el instanceof RadioNodeList) { el.forEach(r => { r.checked = r.value === String(value); }); return; }
+      if (el.tagName === "SELECT" && ![...el.options].some(o => o.value === String(value))) return;
+      el.value = value;
+    };
+    ["name", "subject", "body", "sender_id"].forEach(k => set(k, v[k]));
+    if (v.design) {
+      set("d_style", v.design.style);
+      Object.entries(v.design).forEach(([k, val]) => { if (k !== "style") set("d_" + k, val); });
+      // open the sections this design uses
+      designBox.querySelectorAll("details").forEach(det => {
+        if ([...det.querySelectorAll("input")].some(i => i.value.trim())) det.open = true;
+      });
+    }
+    showDesign(); refresh();
+  };
+
+  // ---- draft auto-save (new campaigns only)
+  function saveDraft() {
+    if (!draftKey) return;
+    const data = {};
+    for (const el of form.elements) {
+      if (!el.name || el.name === "save_template") continue;
+      if (el.type === "radio") { if (el.checked) data[el.name] = el.value; } else data[el.name] = el.value;
+    }
+    localStorage.setItem(draftKey, JSON.stringify(data));
+    const note = document.getElementById("draftNote"); if (note) note.hidden = false;
+  }
+  window.editorRestoreDraft = function () {
+    if (!draftKey) return false;
+    try {
+      const data = JSON.parse(localStorage.getItem(draftKey) || "null");
+      if (!data) return false;
+      const design = { style: data.d_style };
+      Object.keys(data).forEach(k => { if (k.startsWith("d_")) design[k.slice(2)] = data[k]; });
+      window.editorFill({ name: data.name, subject: data.subject, body: data.body, sender_id: data.sender_id, design });
+      const note = document.getElementById("draftNote"); if (note) note.hidden = false;
+      return true;
+    } catch (e) { localStorage.removeItem(draftKey); return false; }
+  };
+
+  // ---- formatting toolbar
+  function replaceSelection(fn) {
+    const s = body.selectionStart, e = body.selectionEnd, text = body.value;
+    const [out, cursorFrom, cursorTo] = fn(text.slice(s, e), s, text);
+    body.setRangeText(out, s, e, "end");
+    if (cursorFrom !== undefined) body.setSelectionRange(s + cursorFrom, s + cursorTo);
+    body.focus(); body.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  form.querySelectorAll(".toolbar button").forEach(b => b.addEventListener("click", () => {
+    if (b.dataset.wrap) {
+      const w = b.dataset.wrap;
+      replaceSelection(sel => [w + (sel || "text") + w, w.length, w.length + (sel || "text").length]);
+    } else if (b.dataset.link !== undefined) {
+      const url = prompt("Link address (https://…)", "https://");
+      if (url && /^https?:\/\/\S+$/.test(url)) replaceSelection(sel => ["[" + (sel || "link text") + "](" + url + ")", 1, 1 + (sel || "link text").length]);
+    } else if (b.dataset.line) {
+      // put the marker at the start of every selected line
+      const s = body.value.lastIndexOf("\n", body.selectionStart - 1) + 1;
+      body.setSelectionRange(s, body.selectionEnd);
+      replaceSelection(sel => [sel.split("\n").map(l => b.dataset.line + l.replace(/^(# |- )/, "")).join("\n")]);
+    } else if (b.dataset.token) {
+      replaceSelection(() => [b.dataset.token]);
+    }
+  }));
+
+  // ---- presets
+  form.querySelectorAll(".preset").forEach(b => b.addEventListener("click", () => {
+    Object.entries(JSON.parse(b.dataset.preset)).forEach(([k, v]) => { const el = form.elements["d_" + k]; if (el) el.value = v; });
+    form.dispatchEvent(new Event("input"));
+  }));
+
+  form.addEventListener("input", () => { showDesign(); refresh(); saveDraft(); });
+  form.addEventListener("change", () => { showDesign(); refresh(); saveDraft(); });
+  showDesign(); refresh();
+})();
+</script>

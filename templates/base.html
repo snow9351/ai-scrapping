@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% block head %}{% endblock %}
+  <title>{% block title %}Outreach{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  {% if not public and current_user %}
+  <header>
+    <nav>
+      <b>Outreach</b>
+      {% if current_user.is_admin %}
+      <a href="{{ url_for('team.home') }}">Dashboard</a>
+      <a href="{{ url_for('fetcher.scraper') }}">Scraper</a>
+      <a href="{{ url_for('contacts.contacts') }}">Contacts</a>
+      {% endif %}
+      <a href="{{ url_for('sender.campaigns') }}">Campaigns</a>
+      <a href="{{ url_for('sender.senders') }}">Senders</a>
+      {% if not current_user.is_admin %}<a href="{{ url_for('team.my_history') }}">My history</a>{% endif %}
+      <span class="spacer"></span>
+      <span class="me">{{ current_user.label }}</span>
+      <form class="inline" method="post" action="{{ url_for('team.logout') }}"><button class="link">Log out</button></form>
+    </nav>
+  </header>
+  {% endif %}
+  <main>
+    {% block top %}{% endblock %}
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+      <p class="flash {{ category }}">{{ message }}</p>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

@@ -1,0 +1,11 @@
+<form method="post" action="{{ url_for('sender.add_address') }}" class="card stack">
+  <h2>Add an email address{% if c is defined and c %} to this campaign{% endif %}</h2>
+  {% if c is defined and c %}<input type="hidden" name="campaign_id" value="{{ c.id }}">{% endif %}
+  <div class="row">
+    <input type="email" name="email" placeholder="someone@gmail.com (required)" required style="flex:2;min-width:220px">
+    <input type="text" name="full_name" placeholder="Name (for {{ '{{name}}' }})" style="flex:1;min-width:150px">
+    <input type="text" name="company" placeholder="Company (for {{ '{{company}}' }})" style="flex:1;min-width:150px">
+    <button class="btn">Add</button>
+  </div>
+  <p class="hint">Use this to test with your own addresses. Each address can still be emailed only once by the whole team.</p>
+</form>

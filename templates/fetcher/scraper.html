@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block head %}{% if any_running %}<meta http-equiv="refresh" content="10;url={{ url_for('fetcher.scraper') }}">{% endif %}{% endblock %}
+{% block title %}Scraper · Outreach{% endblock %}
+{% block top %}<h1>Scraper</h1>{% endblock %}
+{% block content %}
+
+<section class="card">
+  <h2>ContactOut credits</h2>
+  {% if usage %}
+    <div class="grid4">
+      <div class="stat"><b>{{ usage.usage.quota }}</b><span>Email lookups left</span></div>
+      <div class="stat"><b>{{ usage.usage.search_quota }}</b><span>Search credits left</span></div>
+      <div class="stat"><b>{{ usage.usage.phone_quota }}</b><span>Phone lookups left</span></div>
+      <div class="stat"><b>{{ usage.usage.verifier_quota }}</b><span>Verifications left</span></div>
+    </div>
+    <p class="muted">Period {{ usage.period.start }} to {{ usage.period.end }}</p>
+  {% else %}
+    <p class="err">{{ usage_error }}</p>
+  {% endif %}
+</section>
+
+<form method="post" action="{{ url_for('fetcher.start_fetch') }}" class="card stack">
+  <h2>Start a fetch</h2>
+  <div class="grid2">
+    <div><label class="lbl" for="job_titles">Job titles (comma separated)</label>
+      <input type="text" id="job_titles" name="job_titles" placeholder="Marketing Manager, Head of Growth"></div>
+    <div><label class="lbl" for="locations">Locations (comma separated)</label>
+      <input type="text" id="locations" name="locations" placeholder="United States">
+      <p class="hint">Empty = whole United States. Try e.g. "California, United States" or "New York".</p></div>
+    <div><label class="lbl" for="industries">Industries (comma separated)</label>
+      <input type="text" id="industries" name="industries" placeholder="Computer Software, Retail">
+      <p class="hint">Prefix with NOT to exclude, e.g. "NOT Retail".</p></div>
+    <div><label class="lbl" for="keyword">Keyword</label>
+      <input type="text" id="keyword" name="keyword" placeholder="e.g. ecommerce"></div>
+    <div><label class="lbl" for="name">Name for this fetch (optional)</label>
+      <input type="text" id="name" name="name" placeholder="e.g. US marketing managers"></div>
+  </div>
+
+  <fieldset><legend>Seniority</legend><div class="checks">
+    {% for s in seniorities %}<label><input type="checkbox" name="seniority" value="{{ s }}"> {{ s }}</label>{% endfor %}
+  </div></fieldset>
+  <fieldset><legend>Company size (employees)</legend><div class="checks">
+    {% for v, label in company_sizes %}<label><input type="checkbox" name="company_sizes" value="{{ v }}"> {{ label }}</label>{% endfor %}
+  </div></fieldset>
+  <details><summary><b>Job function</b></summary><div class="checks" style="margin-top:8px">
+    {% for s in job_functions %}<label><input type="checkbox" name="job_functions" value="{{ s }}"> {{ s }}</label>{% endfor %}
+  </div></details>
+
+  <div class="checks">
+    <label><input type="checkbox" name="gmail_only" checked> Gmail addresses only</label>
+    <label><input type="checkbox" name="include_related_titles"> Include related job titles</label>
+  </div>
+
+  <div class="grid2">
+    <div><label class="lbl" for="page_size">Profiles per page (1–25)</label>
+      <input type="number" id="page_size" name="page_size" min="1" max="25" value="2" required></div>
+    <div><label class="lbl" for="max_pages">Max pages</label>
+      <input type="number" id="max_pages" name="max_pages" min="1" max="500" value="1" required>
+      <p class="hint">Max profiles = profiles per page × max pages. Each profile uses a search credit, plus an email credit when an email is found.</p></div>
+  </div>
+  <div><button class="btn">Start fetch</button></div>
+</form>
+
+<section class="card">
+  <h2>Fetch jobs {% if any_running %}<span class="muted">(page refreshes every 10 seconds)</span>{% endif %}</h2>
+  {% if not jobs %}
+    <p class="muted">No fetches yet. Set your filters above and click Start fetch.</p>
+  {% else %}
+  <table>
+    <tr><th>Name</th><th>Status</th><th>Pages</th><th>Profiles</th><th>Emails found</th><th>New contacts</th><th>Started</th><th>By</th><th></th></tr>
+    {% for j in jobs %}
+    <tr>
+      <td><a href="{{ url_for('contacts.contacts', job=j.id) }}">{{ j.name }}</a>
+        {% if j.error %}<div class="err">{{ j.error[:160] }}</div>{% endif %}</td>
+      <td><span class="badge">{{ j.status }}</span></td>
+      <td>{{ j.pages_done }} / {{ j.max_pages }}</td>
+      <td>{{ j.profiles }}{% if j.total_results is not none %} <span class="muted">of {{ j.total_results }}</span>{% endif %}</td>
+      <td>{{ j.emails_found }}</td>
+      <td>{{ j.added }}</td>
+      <td class="muted">{{ j.created_at|dt }}</td>
+      <td class="muted">{{ users[j.user_id].label if j.user_id in users else "" }}</td>
+      <td style="white-space:nowrap;text-align:right">
+        {% if j.status == "running" %}<form class="inline" method="post" action="{{ url_for('fetcher.change_job', job_id=j.id, op='pause') }}"><button class="link">Pause</button></form>{% endif %}
+        {% if j.status in ["paused", "failed"] %}<form class="inline" method="post" action="{{ url_for('fetcher.change_job', job_id=j.id, op='resume') }}"><button class="link">Resume</button></form>{% endif %}
+        {% if j.status in ["running", "paused", "failed"] %}<form class="inline" method="post" action="{{ url_for('fetcher.change_job', job_id=j.id, op='stop') }}"><button class="link danger">Stop</button></form>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Recent API calls</h2>
+  {% if not runs %}<p class="muted">No searches yet.</p>{% else %}
+  <table>
+    <tr><th>When</th><th>Details</th><th>Profiles</th><th>Emails</th><th>Added</th></tr>
+    {% for r in runs %}
+    <tr><td class="muted" style="white-space:nowrap">{{ r.created_at|dt }}</td>
+      <td style="font-family:monospace;font-size:12px">{% if r.error %}<span class="err">{{ r.error[:120] }}</span>{% else %}{{ r.params[:160] }}{% endif %}</td>
+      <td>{{ r.profiles }}</td><td>{{ r.emails_found }}</td><td>{{ r.added }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+{% endblock %}

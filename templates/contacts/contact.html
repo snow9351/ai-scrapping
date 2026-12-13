@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}{{ c.full_name or c.email }} · Outreach{% endblock %}
+{% macro period(sy, sm, ey, em, current) -%}
+  {%- set start = ((sm ~ "/") if sm else "") ~ sy if sy else "" -%}
+  {%- set end = "Present" if current else (((em ~ "/") if em else "") ~ ey if ey else "") -%}
+  {{ start }}{% if start and end %} – {% endif %}{{ end }}
+{%- endmacro %}
+{% block top %}<a href="{{ url_for('contacts.contacts') }}">← Contacts</a>{% endblock %}
+{% block content %}
+<section class="card row" style="align-items:flex-start;gap:20px">
+  {% if c.picture_url %}<img class="avatar" src="{{ c.picture_url }}" alt="">{% endif %}
+  <div>
+    <h1>{{ c.full_name or c.email }}</h1>
+    {% if c.headline %}<p style="margin:4px 0">{{ c.headline }}</p>{% endif %}
+    <p class="muted" style="font-size:14px;margin:4px 0">
+      {{ [c.title, c.company]|select|join(" at ") }}{% if c.location %} · {{ c.location }}{% endif %}</p>
+    <p style="margin:4px 0">{{ c.email }} <span class="badge">{{ c.status }}</span>
+      {% if c.linkedin_url %} · <a href="{{ c.linkedin_url }}" target="_blank" rel="noreferrer">LinkedIn</a>{% endif %}</p>
+    <p class="muted" style="margin:4px 0">{{ [c.industry, c.seniority, c.job_function]|select|join(" · ") }}</p>
+  </div>
+</section>
+
+{% if c.summary %}<section class="card"><h2>About</h2><p style="white-space:pre-wrap;margin:0">{{ c.summary }}</p></section>{% endif %}
+
+<div class="grid2">
+  <section class="card">
+    <h2>Experience</h2>
+    {% if not experience %}<p class="muted">No experience data.</p>{% else %}
+    <ul class="items">
+      {% for e in experience %}
+        {% if e is string %}<li>{{ e }}</li>{% else %}
+        <li><b>{{ e.title }}</b><br>{{ e.company_name }}{% if e.locality %} <span class="muted">· {{ e.locality }}</span>{% endif %}
+          <div class="muted">{{ period(e.start_date_year, e.start_date_month, e.end_date_year, e.end_date_month, e.is_current) }}</div>
+          {% if e.summary %}<div class="muted">{{ e.summary }}</div>{% endif %}</li>
+        {% endif %}
+      {% endfor %}
+    </ul>{% endif %}
+  </section>
+  <section class="card">
+    <h2>Education</h2>
+    {% if not education %}<p class="muted">No education data.</p>{% else %}
+    <ul class="items">
+      {% for e in education %}
+        {% if e is string %}<li>{{ e }}</li>{% else %}
+        <li><b>{{ e.school_name }}</b><br>{{ [e.degree, e.field_of_study]|select|join(", ") }}
+          <div class="muted">{{ period(e.start_date_year, none, e.end_date_year, none, false) }}</div>
+          {% if e.description %}<div class="muted">{{ e.description }}</div>{% endif %}</li>
+        {% endif %}
+      {% endfor %}
+    </ul>{% endif %}
+  </section>
+</div>
+
+{% if skills %}<section class="card"><h2>Skills</h2><div class="row" style="gap:6px">
+  {% for s in skills %}<span class="badge">{{ s }}</span>{% endfor %}</div></section>{% endif %}
+
+{% if profile_pretty %}
+<section class="card"><details><summary><b>All data from ContactOut</b></summary><pre>{{ profile_pretty }}</pre></details></section>
+{% endif %}
+{% endblock %}

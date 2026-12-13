@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Template {{ t.name }} · Outreach{% endblock %}
+{% block top %}<div class="row between"><h1>Edit template</h1><a href="{{ url_for('sender.campaigns') }}" class="muted">← Campaigns</a></div>{% endblock %}
+{% block content %}
+{% if owner %}<p class="warn">This is {{ owner }}'s template. Your changes will show up for them too.</p>{% endif %}
+<p class="muted">Changes apply to new campaigns you start from this template. Campaigns already created from it don't change.</p>
+<form method="post" action="{{ url_for('sender.template_save', template_id=t.id) }}" class="card stack" id="editor">
+  {% set name_label = "Template name" %}
+  {% include "sender/_editor.html" %}
+  <div class="row between">
+    <div class="row"><button class="btn">Save template</button>
+      <a class="btn2" href="{{ url_for('sender.new_campaign', template=t.id) }}">Start a campaign from it</a></div>
+    <button class="btn2 danger" form="deleteTemplate" onclick='return confirm({{ ("Delete the template " ~ t.name ~ "?")|tojson }})'>Delete template</button>
+  </div>
+</form>
+<form method="post" action="{{ url_for('sender.template_delete', template_id=t.id) }}" id="deleteTemplate"></form>
+{% endblock %}

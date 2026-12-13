@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}New campaign · Outreach{% endblock %}
+{% block top %}<div class="row between"><h1>New campaign</h1><a href="{{ url_for('sender.campaigns') }}" class="muted">← Campaigns</a></div>{% endblock %}
+{% block content %}
+{% if compliance.missing %}<p class="flash error">Before sending emails, set {{ compliance.missing|join(", ") }} in .env.</p>{% endif %}
+<form method="post" action="{{ url_for('sender.create_campaign') }}" class="card stack" id="editor"
+      data-draft-key="outreach:new-campaign-draft:{{ current_user.id }}">
+  <div class="row between">
+    <div class="row" style="flex-wrap:nowrap">
+      <label class="lbl" for="template" style="margin:0;white-space:nowrap">Start from</label>
+      {% if templates %}
+      <select id="template" style="width:auto;min-width:220px">
+        <option value="">Blank campaign</option>
+        {% for t in templates %}<option value="{{ t.id }}" {% if t.id == start_template %}selected{% endif %}>{{ t.name }}{% if template_owners[t.id] %} ({{ template_owners[t.id] }}){% endif %}</option>{% endfor %}
+      </select>
+      <a href="#" id="templateEdit" hidden style="white-space:nowrap">Edit template</a>
+      {% else %}<span class="hint" style="margin:0">No saved templates yet. Tick <b>Save as a template</b> below and you can start from it next time.</span>{% endif %}
+    </div>
+    <span class="muted" id="draftNote" hidden>Draft saved · <button type="button" class="link" id="draftClear">Clear</button></span>
+  </div>
+
+  {% set pick_first_sender = true %}
+  {% include "sender/_editor.html" %}
+
+  <label class="row" style="gap:6px"><input type="checkbox" name="save_template" value="1" style="width:auto">
+    Save as a template for next time (message and style){% if templates %}; a template with the same name is updated{% endif %}</label>
+  <div><button class="btn">Create campaign</button></div>
+</form>
+
+<script>
+(function () {
+  const form = document.getElementById("editor"), key = form.dataset.draftKey;
+  const pick = document.getElementById("template"), editLink = document.getElementById("templateEdit");
+  const templates = {{ templates_data|tojson }};
+  const editUrl = "{{ url_for('sender.template_edit', template_id=0) }}".replace(/0$/, "");
+  function useTemplate() {
+    const t = templates[pick.value];
+    editLink.hidden = !t;
+    if (!t) return;
+    editLink.href = editUrl + pick.value;
+    window.editorFill(t);
+    form.dispatchEvent(new Event("input"));  // save as the draft too
+  }
+  if (pick) pick.addEventListener("change", useTemplate);
+  // ?template=<id> (from "Use" on the Campaigns page) wins over an old draft.
+  if (pick && pick.value) useTemplate(); else window.editorRestoreDraft();
+  document.getElementById("draftClear").addEventListener("click", () => {
+    localStorage.removeItem(key);
+    location.href = "{{ url_for('sender.new_campaign') }}";
+  });
+})();
+</script>
+{% endblock %}

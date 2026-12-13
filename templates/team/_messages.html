@@ -1,0 +1,31 @@
+{# Sent messages table. Needs: messages, msg_total, page, pages; optional: picked, show_member, users #}
+{% if not messages %}
+  <p class="muted">No messages sent yet.</p>
+{% else %}
+<table>
+  <tr><th>When</th>{% if show_member %}<th>Member</th>{% endif %}<th>To</th><th>From</th><th>Campaign</th><th>Status</th><th>Message</th></tr>
+  {% for r in messages %}
+  <tr>
+    <td class="muted" style="white-space:nowrap">{{ r.msg.sent_at|dt or "—" }}</td>
+    {% if show_member %}<td>{{ users[r.msg.user_id].label if r.msg.user_id in users else "—" }}</td>{% endif %}
+    <td>{{ r.contact.email }}{% if r.contact.full_name %}<br><span class="muted">{{ r.contact.full_name }}</span>{% endif %}</td>
+    <td class="muted">{{ r.from }}</td>
+    <td>{{ r.campaign.name }}</td>
+    <td><span class="badge">{{ "sent (test)" if r.msg.status == "logged" else r.msg.status }}</span>
+      {% if r.msg.error %}<div class="err">{{ r.msg.error[:160] }}</div>{% endif %}</td>
+    <td style="min-width:260px">
+      <details><summary><b>{{ r.subject }}</b></summary>
+        <pre style="font-family:inherit;font-size:13px;margin-top:6px">{{ r.text }}</pre></details>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% if pages > 1 %}
+{% set va = request.view_args or {} %}
+<div class="row" style="margin-top:12px">
+  {% if page > 1 %}<a class="btn2" href="{{ url_for(request.endpoint, **dict(va, member=picked, page=page-1)) }}">Newer</a>{% endif %}
+  <span class="muted">Page {{ page }} of {{ pages }} · {{ msg_total }} messages</span>
+  {% if page < pages %}<a class="btn2" href="{{ url_for(request.endpoint, **dict(va, member=picked, page=page+1)) }}">Older</a>{% endif %}
+</div>
+{% endif %}
+{% endif %}

@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Campaigns · Outreach{% endblock %}
+{% block top %}<h1>Campaigns</h1>{% endblock %}
+{% block content %}
+{% if test_mode %}<p class="warn">Test mode (MAIL_DRIVER=log): emails are printed in the terminal, not sent. Set MAIL_DRIVER=live in .env to send for real.</p>{% endif %}
+{% if compliance.missing %}<p class="flash error">Before sending emails, set {{ compliance.missing|join(", ") }} in .env (CAN-SPAM requires a postal address in every email).</p>{% endif %}
+{% if not senders %}<p class="flash error">No sender yet. <a href="{{ url_for('sender.senders') }}">Add the email account you send from</a>.</p>{% endif %}
+{% if not test_mode and compliance.local_url %}<p class="flash error">APP_URL is {{ compliance.app_url }}: unsubscribe links in real emails would point to your own computer. Sending is blocked until the site has a public address.</p>{% endif %}
+
+<div class="grid2">
+  <div class="card">
+    {% if not campaigns %}<p class="muted">No campaigns yet.</p>{% else %}
+    <table>
+      <tr><th>Name</th><th>From</th><th>Status</th><th>Recipients</th><th>By</th><th>Created</th></tr>
+      {% for c, n in campaigns %}
+      <tr><td><a href="{{ url_for('sender.campaign_detail', campaign_id=c.id) }}">{{ c.name }}</a></td>
+        <td class="muted">{{ c.sender.email if c.sender else "—" }}</td>
+        <td><span class="badge">{{ c.status }}</span></td><td>{{ n }}</td>
+        <td class="muted">{{ users[c.user_id].label if c.user_id in users else "" }}</td>
+        <td class="muted">{{ c.created_at|dt("%Y-%m-%d") }}</td></tr>
+      {% endfor %}
+    </table>{% endif %}
+  </div>
+
+  <div class="card stack">
+    <div class="row between"><h2 style="margin:0">New campaign</h2>
+      <a class="btn" href="{{ url_for('sender.new_campaign') }}">+ New campaign</a></div>
+    <p class="muted" style="margin-top:8px">Write the message, choose a font and style, and see a live preview before creating it.</p>
+    <div>
+      <h2>{{ "Templates" if current_user.is_admin else "My templates" }}</h2>
+      {% if not templates %}<p class="hint">No saved templates yet. Tick <b>Save as a template</b> when you create a campaign, and you can start from it next time.</p>
+      {% else %}
+      <table>
+        {% for t in templates %}
+        <tr><td>{{ t.name }}{% if template_owners[t.id] %} <span class="muted">({{ template_owners[t.id] }})</span>{% endif %}
+            <br><span class="muted">{{ t.subject }}{% if t.design %} · designed{% endif %}</span></td>
+          <td style="white-space:nowrap;text-align:right">
+            <a class="btn2" href="{{ url_for('sender.new_campaign', template=t.id) }}">Use</a>
+            <a class="btn2" href="{{ url_for('sender.template_edit', template_id=t.id) }}">Edit</a></td></tr>
+        {% endfor %}
+      </table>{% endif %}
+    </div>
+  </div>
+</div>
+
+{% include "sender/_add_address.html" %}
+
+<section class="card stack">
+  <div class="row between">
+    <h2 style="margin:0">Addresses you can send to <span class="muted">({{ avail_total }} available · {{ emailed }} already emailed or queued by the team, hidden)</span></h2>
+    <form method="get" action="{{ url_for('sender.campaigns') }}" class="row">
+      <select name="job" style="width:auto">
+        <option value="">All fetches</option>
+        {% for j in jobs %}<option value="{{ j.id }}" {% if job == j.id %}selected{% endif %}>Fetch: {{ j.name }}</option>{% endfor %}
+      </select>
+      <input type="text" name="q" value="{{ q }}" placeholder="Search name, email, company, title…" style="width:260px">
+      <button class="btn2">Filter</button>
+      {% if q or job %}<a href="{{ url_for('sender.campaigns') }}" class="muted">Clear</a>{% endif %}
+    </form>
+  </div>
+  <p class="muted">Each address is emailed only once by the whole team. Once someone queues or sends to an address, it disappears from this list and from every campaign's picker.
+    Tick the people you want, choose one of your campaigns at the bottom, and click <b>Add to campaign</b>.</p>
+  {% if not available %}
+    <p class="muted">No addresses available{% if q or job %} for this filter{% endif %}.</p>
+  {% else %}
+  <form method="post" action="{{ url_for('sender.add_to_campaign') }}" id="pickForm">
+  <table>
+    <tr><th><input type="checkbox" id="pickAll" title="Tick all on this page"></th>
+      <th>Email</th><th>Name</th><th>Title</th><th>Company</th><th>Location</th><th>Added</th></tr>
+    {% for p in available %}
+    <tr><td><input type="checkbox" name="contact_ids" value="{{ p.id }}" class="pick"></td><td>{% if current_user.is_admin %}<a href="{{ url_for('contacts.contact_detail', contact_id=p.id) }}">{{ p.email }}</a>{% else %}{{ p.email }}{% endif %}</td>
+      <td>{{ p.full_name or "" }}</td><td>{{ p.title or "" }}</td><td>{{ p.company or "" }}</td>
+      <td class="muted">{{ p.location or "" }}</td><td class="muted" style="white-space:nowrap">{{ p.created_at|dt("%Y-%m-%d") }}</td></tr>
+    {% endfor %}
+  </table>
+  <div class="row" style="margin-top:12px">
+    {% set open_campaigns = campaigns|selectattr("0.status", "ne", "done")|list %}
+    {% if open_campaigns %}
+      <label class="lbl" for="campaign_id" style="margin:0">Add ticked to</label>
+      <select id="campaign_id" name="campaign_id" style="width:auto">
+        {% for c, n in open_campaigns %}<option value="{{ c.id }}">{{ c.name }}{% if current_user.is_admin and c.user_id in users %} ({{ users[c.user_id].label }}){% endif %}</option>{% endfor %}
+      </select>
+      <button class="btn">Add to campaign</button>
+    {% else %}
+      <p class="muted">Create a campaign above first, then tick people here to add them to it.</p>
+    {% endif %}
+  </div>
+  </form>
+  {% if pages > 1 %}
+  <div class="row">
+    {% if page > 1 %}<a class="btn2" href="{{ url_for('sender.campaigns', q=q or None, job=job, page=page-1) }}">Previous</a>{% endif %}
+    <span class="muted">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="btn2" href="{{ url_for('sender.campaigns', q=q or None, job=job, page=page+1) }}">Next</a>{% endif %}
+  </div>
+  {% endif %}
+  {% endif %}
+</section>
+<script>
+  // "Tick all on this page"
+  document.getElementById("pickAll")?.addEventListener("change", e =>
+    document.querySelectorAll("#pickForm .pick").forEach(b => { b.checked = e.target.checked; }));
+</script>
+{% endblock %}

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ c.name }} · Outreach{% endblock %}
+{% block top %}<div class="row between"><h1>Edit message</h1><a href="{{ url_for('sender.campaign_detail', campaign_id=c.id) }}" class="muted">← {{ c.name }}</a></div>{% endblock %}
+{% block content %}
+{% if c.status == "sending" %}<p class="warn">This campaign is sending right now. Pause it on the campaign page before saving changes.</p>{% endif %}
+<p class="muted">Changes apply to emails that haven't been sent yet. Emails already sent stay as they were.</p>
+<form method="post" action="{{ url_for('sender.campaign_save', campaign_id=c.id) }}" class="card stack" id="editor">
+  {% include "sender/_editor.html" %}
+  <div><button class="btn" {% if c.status == "sending" %}disabled{% endif %}>Save changes</button></div>
+</form>
+{% endblock %}

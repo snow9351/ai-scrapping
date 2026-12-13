@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Senders · Outreach{% endblock %}
+{% block top %}<h1>{{ "Senders" if current_user.is_admin else "My senders" }}</h1>{% endblock %}
+{% block content %}
+<p class="muted">
+  {% if current_user.is_admin %}Every member's From accounts. You can add a sender for any member: several members can send from the same address, each with their own Reply-To.
+  {% else %}The email accounts your campaigns are sent from. Only you see these.{% endif %}
+  Replies go to the <b>Reply-To</b> address, which is the member's own email unless changed.</p>
+{% if test_mode %}<p class="warn">Test mode (MAIL_DRIVER=log): nothing is really sent. Set MAIL_DRIVER=live in .env to send.</p>{% endif %}
+
+<div class="stack">
+  <div class="card">
+    {% if not senders %}<p class="muted">No senders yet.{% if not current_user.is_admin %} Add one below, or ask an admin to set one up for you.{% endif %}</p>{% else %}
+    <table>
+      <tr><th>From</th>{% if current_user.is_admin %}<th>Member</th>{% endif %}<th>Via</th><th>Replies go to</th><th>Last 24h (whole account)</th><th>Campaigns</th><th></th></tr>
+      {% for s, n in senders %}
+      <tr>
+        <td>{{ s.from_name }}<br><span class="muted">{{ s.email }}</span></td>
+        {% if current_user.is_admin %}<td>{{ users[s.owner_id].label if s.owner_id in users else "—" }}</td>{% endif %}
+        <td>{% if s.method == "gmail" %}Gmail
+              {% if not s.app_password %}<br><span class="err">no App Password</span>{% endif %}
+            {% else %}Brevo
+              {% if brevo %}<br>{% if brevo.get(s.email) %}<span class="badge">verified</span>
+                {% elif s.email in brevo %}<span class="err">not verified yet</span>
+                {% else %}<span class="err">not in Brevo</span>{% endif %}{% endif %}
+            {% endif %}</td>
+        <td class="muted">{{ s.reply_to or s.email }}</td>
+        <td>{{ used[s.id] }} / {{ s.daily_limit }}</td>
+        <td>{{ n }}</td>
+        <td style="white-space:nowrap;text-align:right">
+          {% if s.method == "gmail" %}
+          <form class="inline" method="post" action="{{ url_for('sender.test_sender', sender_id=s.id) }}">
+            <button class="link">Test login</button></form>
+          {% endif %}
+          <a class="link" href="{{ url_for('sender.senders', edit=s.id) }}">Edit</a>
+          <form class="inline" method="post" action="{{ url_for('sender.delete_sender', sender_id=s.id) }}">
+            <button class="link danger">Delete</button></form>
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% endif %}
+  </div>
+
+  {% set s = edit %}
+  <form method="post" action="{{ url_for('sender.update_sender', sender_id=s.id) if s else url_for('sender.create_sender') }}" class="card stack" style="max-width:640px">
+    <h2>{% if s %}Edit {{ s.email }}{% else %}Add sender{% endif %}</h2>
+    {% if current_user.is_admin %}
+    <div><label class="lbl" for="owner_id">For member</label>
+      <select id="owner_id" name="owner_id">
+        {% for u in members %}<option value="{{ u.id }}" {% if (s and s.owner_id == u.id) or (not s and u.id == current_user.id) %}selected{% endif %}>{{ u.label }} ({{ u.email }})</option>{% endfor %}
+      </select>
+      <p class="hint">Only this member (and admins) will see and use the sender. Replies go to their email.</p></div>
+    {% endif %}
+    <div><label class="lbl" for="method">Send through</label>
+      <select id="method" name="method">
+        <option value="gmail" {% if not s or s.method == "gmail" %}selected{% endif %}>Gmail / Google Workspace (App Password)</option>
+        <option value="brevo" {% if s and s.method == "brevo" %}selected{% endif %}>Brevo (API key in .env)</option>
+      </select></div>
+    <div><label class="lbl" for="from_name">From name</label>
+      <input type="text" id="from_name" name="from_name" value="{{ s.from_name if s else '' }}" placeholder="Jane Smith" required>
+      <p class="hint">The name recipients see. Each member can use their own name, even on a shared address.</p></div>
+    <div><label class="lbl" for="email">From email</label>
+      <input type="email" id="email" name="email" value="{{ s.email if s else '' }}" placeholder="team@gmail.com" required>
+      <p class="hint">For Gmail: the Gmail address the email is sent from. Several members can use the same one.</p></div>
+    <div><label class="lbl" for="app_password">Gmail App Password</label>
+      <input type="text" id="app_password" name="app_password" autocomplete="off"
+             placeholder="{{ 'saved, leave empty to keep it' if s and s.app_password else 'abcd efgh ijkl mnop' }}">
+      <p class="hint">Not your normal password: create one at
+        <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">myaccount.google.com/apppasswords</a> (2-Step Verification must be on).
+        {% if current_user.is_admin %}<b>Leave empty</b> if this address already has a password saved for someone else: it will be reused, and the member never sees it.{% endif %}
+        Not needed for Brevo.</p></div>
+    <div><label class="lbl" for="reply_to">Reply-To</label>
+      <input type="email" id="reply_to" name="reply_to" value="{{ s.reply_to or '' if s else '' }}"
+             placeholder="{{ 'empty = the member’s own email' if current_user.is_admin else current_user.email }}">
+      <p class="hint">Where replies arrive. Leave empty to use the member's own login email.</p></div>
+    <div><label class="lbl" for="daily_limit">Daily limit</label>
+      <input type="number" id="daily_limit" name="daily_limit" min="1" max="2000" value="{{ s.daily_limit if s else 100 }}" required>
+      <p class="hint">Max emails per 24 hours. Counted for the whole address, so members sharing one Gmail share its limit. Gmail allows about 500/day; start low (20–50) for cold outreach.</p></div>
+    <div class="row"><button class="btn">{% if s %}Save{% else %}Add sender{% endif %}</button>
+      {% if s %}<a href="{{ url_for('sender.senders') }}" class="muted">Cancel</a>{% endif %}</div>
+  </form>
+</div>
+{% endblock %}

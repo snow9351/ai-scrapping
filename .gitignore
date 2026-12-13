@@ -1,0 +1,37 @@
+# Secrets: API keys, passwords, SECRET_KEY (.env.example is the shareable copy)
+.env
+.env.*
+!.env.example
+
+# Database: contacts, members, app passwords, sent history
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Logs and exports
+*.log
+*.csv
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
