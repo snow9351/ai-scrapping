@@ -59,12 +59,12 @@ def suppress_email(db, email: str, reason: str):
         db.add(Suppression(email=email, reason=reason))
     contact = db.scalar(select(Contact).where(Contact.email == email))
     if contact:
-        contact.status = "bounced" if reason == "bounced" else "unsubscribed"
+        contact.status = "bounced" if reason in ("bounced", "invalid") else "unsubscribed"
     db.commit()
 
 
 def is_suppressed(db, email: str) -> bool:
-    return db.scalar(select(Suppression.id).where(Suppression.email == email)) is not None
+    return db.scalar(select(Suppression.id).where(Suppression.email == email.strip().lower())) is not None
 
 
 def contact_filter(stmt, q: str = "", job: int | None = None):

@@ -138,26 +138,28 @@ def daily_used(db, sender_id: int) -> int:
     same_account = select(Sender.id).where(Sender.email == sender.email)
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     return db.scalar(select(func.count()).select_from(EmailMessage).where(
-        EmailMessage.sender_id.in_(same_account), EmailMessage.status.in_(["sent", "logged"]),
+        EmailMessage.sender_id.in_(same_account), EmailMessage.status.in_(["sent", "logged", "bounced"]),
         EmailMessage.sent_at >= since)) or 0
 
 
 # ---------------------------------------------------------------- recipients
 
-# An address is emailed at most once by the whole team: a contact that is already
+# An address is emailed at most once by the whole team: an address that is already
 # waiting in any campaign's queue, or was really sent to, can't be added anywhere else.
+# Checked by email address, so deleting and re-importing a contact doesn't make it new again.
 # (Test-mode "logged" emails don't count, so testing never uses up real contacts.)
-TAKEN_STATUSES = ("queued", "sent")
+TAKEN_STATUSES = ("queued", "sent", "bounced", "invalid")
 
 
-def taken_contact_ids():
-    return select(EmailMessage.contact_id).where(EmailMessage.status.in_(TAKEN_STATUSES))
+def taken_addresses():
+    return select(EmailMessage.to_email).where(EmailMessage.status.in_(TAKEN_STATUSES),
+                                               EmailMessage.to_email.is_not(None))
 
 
 def available_contacts(q: str = "", job: int | None = None):
     """Query of contacts nobody on the team has emailed or queued yet (active, not opted out)."""
     stmt = select(Contact).where(Contact.status == "active", Contact.email.not_in(select(Suppression.email)),
-                                 Contact.id.not_in(taken_contact_ids()))
+                                 func.lower(Contact.email).not_in(taken_addresses()))
     return contact_filter(stmt, q, job)
 
 
@@ -167,10 +169,10 @@ def addable_contacts(campaign_id: int, q: str = "", job: int | None = None):
     return available_contacts(q, job).where(Contact.id.not_in(in_campaign))
 
 
-def already_emailed(db, contact_id: int, except_message_id: int):
-    """The campaign name if this contact was already really emailed in another message, else None."""
+def already_emailed(db, email: str, except_message_id: int):
+    """The campaign name if this address was already really emailed in another message, else None."""
     row = db.execute(select(Campaign.name).join(EmailMessage, EmailMessage.campaign_id == Campaign.id).where(
-        EmailMessage.contact_id == contact_id, EmailMessage.status == "sent",
+        EmailMessage.to_email == email.lower(), EmailMessage.status.in_(("sent", "bounced")),
         EmailMessage.id != except_message_id)).first()
     return row[0] if row else None
 
@@ -185,11 +187,15 @@ def add_recipients(db, campaign_id: int, contact_ids=None, q: str = "", job: int
         stmt = addable_contacts(campaign_id).where(Contact.id.in_(contact_ids))
     else:
         stmt = addable_contacts(campaign_id, q, job)
-    ids = db.scalars(stmt.with_only_columns(Contact.id)).all()
-    for cid in ids:
-        db.add(EmailMessage(campaign_id=campaign_id, contact_id=cid, user_id=user_id))
+    rows = db.execute(stmt.with_only_columns(Contact.id, Contact.email)).all()
+    seen = set()
+    for cid, email in rows:
+        if email.lower() in seen:
+            continue
+        seen.add(email.lower())
+        db.add(EmailMessage(campaign_id=campaign_id, contact_id=cid, user_id=user_id, to_email=email.lower()))
     db.commit()
-    return len(ids)
+    return len(seen)
 
 
 def remove_queued(db, campaign_id: int, message_ids) -> int:

@@ -45,6 +45,7 @@ _ADDED_COLUMNS = [
     ("users", "deleted_at", "DATETIME"),
     ("campaigns", "design", "TEXT"),
     ("campaign_templates", "design", "TEXT"),
+    ("email_messages", "to_email", "VARCHAR(254)"),
 ]
 
 
@@ -91,6 +92,9 @@ def init_db():
                     # Upgrade to automatic sending: "sending" used to just mean "has a queue".
                     # Don't let old campaigns start sending by themselves.
                     conn.execute(text("UPDATE campaigns SET status = 'paused' WHERE status = 'sending'"))
+        # Remember each recipient's address on the message (older rows only had the contact id).
+        conn.execute(text("UPDATE email_messages SET to_email = (SELECT lower(email) FROM contacts "
+                          "WHERE contacts.id = email_messages.contact_id) WHERE to_email IS NULL"))
         if _senders_email_unique(conn):
             _rebuild_senders(conn)
         # Senders made before member accounts existed belong to the first admin.

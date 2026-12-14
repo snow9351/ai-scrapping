@@ -2,6 +2,7 @@
 import logging
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from flask import g, has_request_context
 from sqlalchemy import func, select
@@ -9,7 +10,7 @@ from sqlalchemy import func, select
 from contacts.models import Contact
 from core.db import Session
 from fetcher.models import FetchJob
-from sender.models import Campaign, EmailMessage
+from sender.models import Campaign, CampaignTemplate, EmailMessage
 from team.models import Activity
 
 log = logging.getLogger("outreach.team")
@@ -24,6 +25,7 @@ ACTION_LABELS = {
     "campaign_created": "Created a campaign", "campaign_edited": "Edited a campaign", "recipients_added": "Added recipients",
     "recipients_removed": "Removed recipients", "sending_started": "Started sending",
     "sending_paused": "Paused sending", "sender_saved": "Saved a sender", "sender_deleted": "Deleted a sender",
+    "template_saved": "Saved a template", "template_deleted": "Deleted a template",
 }
 
 
@@ -77,9 +79,48 @@ def member_stats(db, user_id: int) -> dict:
         "Waiting in queue": _count(db, select(EmailMessage.id).where(
             EmailMessage.user_id == user_id, EmailMessage.status == "queued")),
         "Campaigns": _count(db, select(Campaign.id).where(Campaign.user_id == user_id)),
+        "Templates saved": _count(db, select(CampaignTemplate.id).where(CampaignTemplate.user_id == user_id)),
         "Fetches": _count(db, select(FetchJob.id).where(FetchJob.user_id == user_id)),
         "Contacts added": _count(db, select(Contact.id).where(Contact.added_by == user_id)),
     }
+
+
+def work_days(db, user_id: int, days: int = 30) -> list[dict]:
+    """One row per day the member worked (newest first): when they were active (first and last action),
+    logins, campaigns created/edited, templates saved, recipients added, emails sent, everything else."""
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    out: dict[date, dict] = {}
+
+    def row(day):
+        return out.setdefault(day, {"day": day, "first": None, "last": None, "logins": 0, "campaigns": 0,
+                                    "templates": 0, "recipients": 0, "sent": 0, "other": 0, "actions": 0})
+    for a in db.scalars(select(Activity).where(Activity.user_id == user_id, Activity.created_at >= since)):
+        t = a.created_at if a.created_at.tzinfo else a.created_at.replace(tzinfo=timezone.utc)
+        r = row(t.astimezone().date())
+        r["first"] = min(r["first"] or t, t)
+        r["last"] = max(r["last"] or t, t)
+        r["actions"] += 1
+        if a.action in ("login", "joined", "setup"):
+            r["logins"] += 1
+        elif a.action in ("campaign_created", "campaign_edited"):
+            r["campaigns"] += 1
+        elif a.action == "template_saved":
+            r["templates"] += 1
+        elif a.action == "recipients_added":
+            n = (a.detail or "").split(" ", 1)[0]
+            r["recipients"] += int(n) if n.isdigit() else 0
+        else:
+            r["other"] += 1
+    for t in db.scalars(select(EmailMessage.sent_at).where(EmailMessage.user_id == user_id,
+                                                           EmailMessage.status.in_(("sent", "logged")),
+                                                           EmailMessage.sent_at >= since)):
+        row(_local_day(t))["sent"] += 1
+    return sorted(out.values(), key=lambda r: r["day"], reverse=True)
+
+
+def member_templates(db, user_id: int):
+    return db.scalars(select(CampaignTemplate).where(CampaignTemplate.user_id == user_id)
+                      .order_by(CampaignTemplate.updated_at.desc())).all()
 
 
 def recent_activity(db, limit: int = 50, user_id=None):
@@ -89,7 +130,7 @@ def recent_activity(db, limit: int = 50, user_id=None):
     return db.scalars(stmt).all()
 
 
-SENT_STATUSES = ("sent", "logged", "failed", "skipped")
+SENT_STATUSES = ("sent", "logged", "failed", "skipped", "bounced", "invalid")
 
 
 def sent_messages(db, user_id=None, limit: int = 50, offset: int = 0):
@@ -108,6 +149,9 @@ def sent_messages(db, user_id=None, limit: int = 50, offset: int = 0):
     rows = []
     for m in msgs:
         c, camp = m.contact, m.campaign
+        if c is None:  # contact deleted later: show the address the email went to
+            c = SimpleNamespace(email=m.to_email or "(deleted contact)", full_name=None, company=None,
+                                unsubscribe_token="deleted")
         sender = senders.get(m.sender_id) or camp.sender
         from_name = sender.from_name if sender else ""
         text, _ = render_body(camp.body, c.full_name, c.company, c.unsubscribe_token, from_name,

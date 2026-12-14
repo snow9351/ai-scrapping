@@ -91,4 +91,12 @@ def init_app(app):
 
     @app.context_processor
     def inject_user():
-        return {"current_user": g.get("user")}
+        def nav_members():
+            """Members (not deleted) for the header's Work history menu; admins only."""
+            from sqlalchemy import select
+
+            from core.db import Session
+            from team.models import User
+            return Session().scalars(select(User).where(User.deleted_at.is_(None))
+                                     .order_by(User.role, User.name, User.email)).all()
+        return {"current_user": g.get("user"), "nav_members": nav_members}

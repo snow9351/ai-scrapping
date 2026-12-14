@@ -19,7 +19,14 @@
       {% endif %}
       <a href="{{ url_for('sender.campaigns') }}">Campaigns</a>
       <a href="{{ url_for('sender.senders') }}">Senders</a>
-      {% if not current_user.is_admin %}<a href="{{ url_for('team.my_history') }}">My history</a>{% endif %}
+      {% if current_user.is_admin %}
+      <details class="navmenu">
+        <summary>Work history ▾</summary>
+        <div class="menu">
+          {% for u in nav_members() %}<a href="{{ url_for('team.member_detail', user_id=u.id) }}">{{ u.label }}{% if u.is_admin %} <span class="muted small">admin</span>{% endif %}{% if not u.active %} <span class="muted small">disabled</span>{% endif %}</a>{% endfor %}
+        </div>
+      </details>
+      {% else %}<a href="{{ url_for('team.my_history') }}">My history</a>{% endif %}
       <span class="spacer"></span>
       <span class="me">{{ current_user.label }}</span>
       <form class="inline" method="post" action="{{ url_for('team.logout') }}"><button class="link">Log out</button></form>
@@ -33,5 +40,10 @@
     {% endfor %}
     {% block content %}{% endblock %}
   </main>
+  <script>
+    document.addEventListener("click", e => {
+      document.querySelectorAll("details.navmenu[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; });
+    });
+  </script>
 </body>
 </html>

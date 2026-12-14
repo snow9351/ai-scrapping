@@ -85,3 +85,21 @@ input[type=color] { width: 36px; height: 28px; padding: 0 2px; border: 1px solid
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 3px; vertical-align: middle; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
 .preset { padding: 4px 10px; font-size: 12px; }
 details summary { cursor: pointer; font-weight: 500; color: #334155; }
+
+/* ---- deliverability: status always shown as icon + word, colour only supports it */
+.badge.ok { background: #dcfce7; color: #166534; }
+.badge.watch { background: #fef3c7; color: #92400e; }
+.badge.bad { background: #fee2e2; color: #991b1b; }
+table.checks-table td:first-child { white-space: nowrap; width: 1%; }
+.small { font-size: 12px; }
+td.wrap { word-break: break-word; max-width: 420px; }
+
+/* ---- header: Work history menu */
+.navmenu { position: relative; }
+.navmenu summary { list-style: none; cursor: pointer; color: #475569; }
+.navmenu summary::-webkit-details-marker { display: none; }
+.navmenu summary:hover, .navmenu[open] summary { color: #0f172a; }
+.navmenu .menu { position: absolute; top: 28px; left: -12px; z-index: 10; min-width: 220px; max-height: 70vh; overflow: auto;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 8px 24px rgba(15, 23, 42, .12); padding: 6px; }
+.navmenu .menu a { display: block; padding: 7px 10px; border-radius: 6px; white-space: nowrap; }
+.navmenu .menu a:hover { background: #f1f5f9; }

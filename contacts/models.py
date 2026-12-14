@@ -40,5 +40,5 @@ class Suppression(Base):
     __tablename__ = "suppressions"
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True)
-    reason: Mapped[str] = mapped_column(String(30))  # unsubscribed | bounced | manual
+    reason: Mapped[str] = mapped_column(String(30))  # unsubscribed | bounced | invalid | manual
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

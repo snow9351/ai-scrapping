@@ -12,7 +12,7 @@
   <div class="card">
     {% if not senders %}<p class="muted">No senders yet.{% if not current_user.is_admin %} Add one below, or ask an admin to set one up for you.{% endif %}</p>{% else %}
     <table>
-      <tr><th>From</th>{% if current_user.is_admin %}<th>Member</th>{% endif %}<th>Via</th><th>Replies go to</th><th>Last 24h (whole account)</th><th>Campaigns</th><th></th></tr>
+      <tr><th>From</th>{% if current_user.is_admin %}<th>Member</th>{% endif %}<th>Via</th><th>Replies go to</th><th>Last 24h (whole account)</th><th>Health</th><th>Campaigns</th><th></th></tr>
       {% for s, n in senders %}
       <tr>
         <td>{{ s.from_name }}<br><span class="muted">{{ s.email }}</span></td>
@@ -26,6 +26,12 @@
             {% endif %}</td>
         <td class="muted">{{ s.reply_to or s.email }}</td>
         <td>{{ used[s.id] }} / {{ s.daily_limit }}</td>
+        <td>{% set h = health[s.id] %}
+          {% if h.level == "paused" %}<span class="badge bad">✕ Paused</span>
+          {% elif h.level == "watch" %}<span class="badge watch">! Check</span>
+          {% else %}<span class="badge ok">✓ OK</span>{% endif %}
+          {% if auth[s.id] == "fail" %}<br><span class="err">DNS setup missing</span>{% endif %}
+          <br><a class="small" href="{{ url_for('sender.sender_detail', sender_id=s.id) }}">Details &amp; test email</a></td>
         <td>{{ n }}</td>
         <td style="white-space:nowrap;text-align:right">
           {% if s.method == "gmail" %}
@@ -76,7 +82,7 @@
       <p class="hint">Where replies arrive. Leave empty to use the member's own login email.</p></div>
     <div><label class="lbl" for="daily_limit">Daily limit</label>
       <input type="number" id="daily_limit" name="daily_limit" min="1" max="2000" value="{{ s.daily_limit if s else 100 }}" required>
-      <p class="hint">Max emails per 24 hours. Counted for the whole address, so members sharing one Gmail share its limit. Gmail allows about 500/day; start low (20–50) for cold outreach.</p></div>
+      <p class="hint">Max emails per 24 hours. Counted for the whole address, so members sharing one Gmail share its limit. Gmail allows about 500/day (Workspace about 2,000); start low (20–50) for cold outreach. A new address also warms up: it starts at a few emails a day and gets more each day, up to this limit.</p></div>
     <div class="row"><button class="btn">{% if s %}Save{% else %}Add sender{% endif %}</button>
       {% if s %}<a href="{{ url_for('sender.senders') }}" class="muted">Cancel</a>{% endif %}</div>
   </form>

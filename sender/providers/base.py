@@ -23,6 +23,12 @@ class SendResult:
     error: str | None = None
     provider_id: str | None = None
     pause: bool = False         # account-level problem: stop the campaign, keep the email queued
+    # Details of a failure (Gmail): SMTP reply code, enhanced status (e.g. "5.1.1") and what kind of
+    # problem it is: bounce | failed | limit | rejected_spam | auth | temporary | network | smtp_error
+    code: int | None = None
+    status_code: str | None = None
+    kind: str | None = None
+    detail: str | None = None   # the full server response, for the delivery log
 
 
 def unsubscribe_headers(url: str) -> dict:

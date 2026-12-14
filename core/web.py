@@ -1,5 +1,6 @@
 """Small helpers shared by the page handlers of every package."""
 import re
+from datetime import timezone
 
 from flask import request
 
@@ -21,4 +22,10 @@ def form_int(name: str, lo: int, hi: int):
 
 
 def fmt_dt(value, fmt="%Y-%m-%d %H:%M"):
-    return value.astimezone().strftime(fmt) if value else ""
+    """Show a stored time in this computer's local time. SQLite gives times back without a time zone;
+    they are stored in UTC, so mark them as UTC before converting."""
+    if not value:
+        return ""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone().strftime(fmt)

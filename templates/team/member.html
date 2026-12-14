@@ -22,6 +22,22 @@
 </section>
 
 <section class="card">
+  <h2>Work by day <span class="muted">(last 30 days, newest first)</span></h2>
+  {% if not work %}<p class="muted">No work recorded in the last 30 days.</p>{% else %}
+  <table>
+    <tr><th>Day</th><th>Active</th><th>Logins</th><th>Campaigns created / edited</th><th>Templates saved</th><th>Recipients added</th><th>Emails sent</th><th>Other actions</th></tr>
+    {% for d in work %}
+    <tr><td style="white-space:nowrap"><b>{{ d.day.strftime("%Y-%m-%d") }}</b> <span class="muted">{{ d.day.strftime("%a") }}</span></td>
+      <td class="muted" style="white-space:nowrap">{% if d.first %}{{ d.first|dt("%H:%M") }}{% if d.last != d.first %} – {{ d.last|dt("%H:%M") }}{% endif %} <span class="small">({{ d.actions }} action{{ "s" if d.actions != 1 }})</span>{% else %}—{% endif %}</td>
+      <td>{{ d.logins or "" }}</td><td>{{ d.campaigns or "" }}</td><td>{{ d.templates or "" }}</td>
+      <td>{{ d.recipients or "" }}</td><td>{{ d.sent or "" }}</td><td>{{ d.other or "" }}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="hint">"Active" is the time of their first and last action that day. Emails go out automatically in the background, so they can be sent outside those hours.</p>
+  {% endif %}
+</section>
+
+<section class="card">
   <h2>Emails sent per day <span class="muted">(last 30 days · {{ chart.total }} in total · test-mode emails included)</span></h2>
   {% with title="Emails sent per day by " ~ m.label %}{% include "team/_chart.html" %}{% endwith %}
 </section>
@@ -47,7 +63,20 @@
 </section>
 
 <section class="card">
-  <h2>Activity</h2>
+  <h2>Templates saved <span class="muted">({{ templates|length }})</span></h2>
+  {% if not templates %}<p class="muted">No templates saved.</p>{% else %}
+  <table>
+    <tr><th>Name</th><th>Subject</th><th>Style</th><th>Last saved</th></tr>
+    {% for t in templates %}
+    <tr><td><a href="{{ url_for('sender.template_edit', template_id=t.id) }}">{{ t.name }}</a></td><td>{{ t.subject }}</td>
+      <td class="muted">{{ "Designed" if t.design else "Plain text" }}</td><td class="muted">{{ t.updated_at|dt }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Activity <span class="muted">(every action, newest first)</span></h2>
   {% if not activity %}<p class="muted">Nothing yet.</p>{% else %}
   <table>
     <tr><th>When</th><th>What</th><th>Details</th></tr>

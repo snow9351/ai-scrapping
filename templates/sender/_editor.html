@@ -4,7 +4,7 @@
 {% set d = v.design %}
 <div class="editor">
   <div class="stack">
-    <div><label class="lbl" for="name">{{ name_label or "Internal name" }}</label>
+    <div><label class="lbl" for="name">{{ name_label or "Campaign name" }} <span class="muted small">(only your team sees this)</span></label>
       <input type="text" id="name" name="name" value="{{ v.name }}" required maxlength="200"></div>
     <div><label class="lbl" for="sender_id">Send from</label>
       {% if senders %}

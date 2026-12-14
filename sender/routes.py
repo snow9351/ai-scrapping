@@ -1,5 +1,8 @@
 """Pages: /campaigns ..., /senders ..., and the public /unsubscribe/<token>."""
+import json
 import os
+import secrets
+from datetime import timedelta
 
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 from sqlalchemy import func, select
@@ -10,8 +13,10 @@ from contacts.service import save_contacts, suppress_email
 from core.db import Session
 from core.web import EMAIL_RE, form_int
 from fetcher.models import FetchJob
-from sender import design, providers, service
-from sender.models import Campaign, CampaignTemplate, EmailMessage, Sender
+from sender import deliverability as dlv
+from sender import design, mailbox, providers, service
+from sender.models import Campaign, CampaignTemplate, DeliveryEvent, EmailMessage, Sender, TestEmail
+from sender import worker as send_worker
 from sender.providers import gmail
 from team.models import User
 from team.service import current_user_id, log_activity
@@ -52,7 +57,7 @@ def campaigns():
     avail_total = db.scalar(select(func.count()).select_from(avail.subquery()))
     available = db.scalars(avail.order_by(Contact.id.desc())
                            .offset((page - 1) * PICK_PAGE_SIZE).limit(PICK_PAGE_SIZE)).all()
-    emailed = db.scalar(select(func.count(func.distinct(EmailMessage.contact_id))).where(
+    emailed = db.scalar(select(func.count(func.distinct(EmailMessage.to_email))).where(
         EmailMessage.status.in_(service.TAKEN_STATUSES)))
     return render_template(
         "sender/campaigns.html", campaigns=rows, senders=senders,
@@ -147,6 +152,8 @@ def create_campaign():
         saved = " Saved as a template."
     db.commit()
     log_activity("campaign_created", name)
+    if saved:
+        log_activity("template_saved", name)
     flash("Campaign created." + saved + " Check the preview, choose recipients, then send.", "ok")
     return redirect(url_for("sender.campaign_detail", campaign_id=c.id, created=1))
 
@@ -235,7 +242,11 @@ def campaign_detail(campaign_id):
         pages=max(1, -(-pick_total // PICK_PAGE_SIZE)), can_send_error=can_send_error,
         users={u.id: u for u in db.scalars(select(User))},
         test_mode=providers.test_mode(), used=service.daily_used(db, c.sender_id) if c.sender_id else 0,
-        rate=int(os.environ.get("SEND_RATE_PER_MINUTE") or 5),
+        gap=send_worker.gap_text(),
+        next_in=send_worker.seconds_until_next(c.sender.email) if c.sender else 0,
+        content_warnings=dlv.content_warnings(c.subject, c.body, c.design),
+        allowance=dlv.warmup_limit(db, c.sender) if c.sender else None,
+        address_pause=dlv.pause_reason(db, c.sender.email) if c.sender else None,
         jobs=db.scalars(select(FetchJob).order_by(FetchJob.id.desc()).limit(50)).all(),
     )
 
@@ -380,6 +391,7 @@ def template_save(template_id):
     t.name, t.subject, t.body, t.sender_id = name, subject, body, _sender_id(db)
     t.design = design.dumps(design.clean(request.form))
     db.commit()
+    log_activity("template_saved", name)
     flash(f"Template {name} saved.", "ok")
     return redirect(url_for("sender.campaigns"))
 
@@ -390,6 +402,7 @@ def template_delete(template_id):
     t = _get_template(db, template_id)
     db.delete(t)
     db.commit()
+    log_activity("template_deleted", t.name)
     flash(f"Template {t.name} deleted.", "ok")
     return redirect(url_for("sender.campaigns"))
 
@@ -422,7 +435,9 @@ def senders():
     edit_id = request.args.get("edit", type=int)
     edit = _get_sender(db, edit_id) if edit_id else None
     users = {u.id: u for u in db.scalars(select(User))}
-    return render_template("sender/senders.html", senders=rows, edit=edit, users=users,
+    health = {s.id: dlv.health(db, s.email, s.reply_to) for s, _ in rows}
+    auth = {s.id: dlv.auth_summary(dlv.stored_auth(db, s.email, refresh_after_hours=None)) for s, _ in rows}
+    return render_template("sender/senders.html", senders=rows, edit=edit, users=users, health=health, auth=auth,
                            members=[u for u in users.values() if u.active],
                            used={s.id: service.daily_used(db, s.id) for s, _ in rows},
                            brevo=service.brevo_sender_status([s for s, _ in rows]),
@@ -534,6 +549,129 @@ def test_sender(sender_id):
         error = gmail.check_login(s)
         flash(error or f"Gmail login OK for {s.email}.", "error" if error else "ok")
     return redirect(url_for("sender.senders"))
+
+
+# ---------------------------------------------------------------- sender health, tests, delivery log
+
+@bp.get("/senders/<int:sender_id>")
+def sender_detail(sender_id):
+    db = Session()
+    s = _get_sender(db, sender_id)
+    auth = dlv.stored_auth(db, s.email)  # looked up again when older than 6 hours
+    st = dlv.state(db, s.email)
+    db.commit()
+    tests = db.scalars(select(TestEmail).where(func.lower(TestEmail.from_email) == s.email.lower())
+                       .order_by(TestEmail.id.desc()).limit(10)).all()
+    events = db.scalars(select(DeliveryEvent).where(DeliveryEvent.sender_email == s.email.lower())
+                        .order_by(DeliveryEvent.id.desc()).limit(100)).all()
+    team_boxes = sorted(mailbox.mailboxes(db))
+    reply_to = (s.reply_to or s.email).lower()
+    return render_template(
+        "sender/sender.html", s=s, auth=auth, auth_level=dlv.auth_summary(auth), st=st,
+        health=dlv.health(db, s.email, s.reply_to), allowance=dlv.warmup_limit(db, s),
+        used=service.daily_used(db, s.id), cap=dlv.hourly_cap(dlv.warmup_limit(db, s)[0]),
+        tests=tests, events=events, labels=dlv.EVENT_LABELS, team_boxes=team_boxes,
+        reply_readable=reply_to in team_boxes, reply_to=reply_to,
+        campaigns=db.scalars(_own_campaigns(select(Campaign)).order_by(Campaign.id.desc()).limit(50)).all(),
+        test_mode=providers.test_mode(), mailbox_on=mailbox.enabled(),
+        auth_json={t.id: json.loads(t.auth) for t in tests if t.auth},
+    )
+
+
+@bp.post("/senders/<int:sender_id>/check-dns")
+def sender_check_dns(sender_id):
+    db = Session()
+    s = _get_sender(db, sender_id)
+    result = dlv.stored_auth(db, s.email, force=True)
+    flash(f"DNS checked for {s.email.split('@')[-1]}: {dlv.auth_summary(result)}.", "ok")
+    return redirect(url_for("sender.sender_detail", sender_id=s.id))
+
+
+@bp.post("/senders/<int:sender_id>/resume")
+def sender_resume(sender_id):
+    db = Session()
+    s = _get_sender(db, sender_id)
+    dlv.resume_address(db, s.email, f"by {g.user.label}")
+    db.commit()
+    log_activity("sender_saved", f"resumed {s.email}")
+    flash(f"{s.email} can send again.", "ok")
+    return redirect(url_for("sender.sender_detail", sender_id=s.id))
+
+
+@bp.post("/senders/<int:sender_id>/scan")
+def sender_scan(sender_id):
+    db = Session()
+    s = _get_sender(db, sender_id)
+    password = mailbox.mailboxes(db).get(s.email.lower())
+    if not password:
+        flash("This sender has no App Password, so its inbox can't be read.", "error")
+    else:
+        r = mailbox.scan_mailbox(db, s.email.lower(), password)
+        st = dlv.state(db, s.email)
+        flash(st.mailbox_error or f"Inbox checked: {r['bounces']} new bounce(s), {r['optouts']} new opt-out reply(ies).",
+              "error" if st.mailbox_error else "ok")
+    return redirect(url_for("sender.sender_detail", sender_id=s.id))
+
+
+@bp.post("/senders/<int:sender_id>/test-email")
+def sender_test_email(sender_id):
+    """Send one email now (not counted in the daily limit) and, when the receiving inbox belongs to
+    the team, find out whether it landed in Inbox or Spam and what SPF/DKIM/DMARC said."""
+    db = Session()
+    s = _get_sender(db, sender_id)
+    back = redirect(url_for("sender.sender_detail", sender_id=s.id))
+    to = request.form.get("to", "").strip().lower()
+    if not EMAIL_RE.match(to):
+        flash("Enter the address to send the test to.", "error")
+        return back
+    last = db.scalar(select(func.max(TestEmail.created_at)).where(func.lower(TestEmail.from_email) == s.email.lower()))
+    if last and dlv._aware(last) > dlv.utcnow() - timedelta(seconds=60):
+        flash("Wait a minute between test emails from the same address.", "error")
+        return back
+    token = secrets.token_hex(3).upper()
+    campaign = None
+    cid = request.form.get("campaign_id", type=int)
+    if cid:
+        campaign = _get_campaign(db, cid)
+        text, html, unsub = service.render_email(campaign.body, campaign.design, None, None, "test",
+                                                  s.from_name, s.reply_to or s.email, campaign.subject)
+        subject = f"{campaign.subject} [Test {token}]"
+    else:
+        text, html, unsub = service.render_email(
+            "Hi,\n\nThis is a test email from Outreach, to check that sending from this address works "
+            "and where it lands.\n\nThanks!", None, None, None, "test", s.from_name, s.reply_to or s.email)
+        subject = f"Checking in [Test {token}]"
+    r = providers.send(providers.Email(
+        to=to, to_name=None, from_name=s.from_name, from_address=s.email, reply_to=s.reply_to, subject=subject,
+        text=text, unsubscribe_url=unsub, tag="test", html=html), s)
+    test = TestEmail(sender_id=s.id, from_email=s.email.lower(), to_email=to, campaign_id=cid, subject=subject,
+                     message_id=r.provider_id, user_id=g.user.id)
+    readable = to in mailbox.mailboxes(db)
+    if not r.ok:
+        test.status, test.detail = "error", r.detail or r.error
+        dlv.log_event(db, "test", s.email, recipient=to, smtp_code=r.code, status_code=r.status_code,
+                      detail=r.detail or r.error, action="test email not sent")
+        flash(f"Test email failed: {r.error}", "error")
+    elif not r.delivered:
+        test.status, test.detail = "unchecked", "Test mode: printed in the terminal, not sent."
+        flash("Test mode (MAIL_DRIVER=log): the test email was printed in the terminal, not sent.", "ok")
+    else:
+        dlv.log_event(db, "test", s.email, recipient=to, detail=subject, action="test email sent")
+        if to == s.email.lower():
+            test.status, test.detail = "unchecked", ("Sent to its own address: Gmail doesn't filter that, so it "
+                                                     "says nothing about Spam. Send to another address.")
+        elif readable and mailbox.enabled():
+            test.status = "checking"
+        else:
+            test.status, test.detail = "unchecked", ("The app can't read that inbox. Look for it yourself; in "
+                                                     "Gmail open it, then More (⋮) > Show original for SPF/DKIM/DMARC.")
+        flash(f"Test email sent to {to}." + (" Checking where it landed; this page shows the result in a "
+                                              "minute or two." if test.status == "checking" else ""), "ok")
+    db.add(test)
+    db.commit()
+    if test.status == "checking":
+        mailbox.watch_test(test.id)
+    return back
 
 
 @bp.post("/senders/<int:sender_id>/delete")

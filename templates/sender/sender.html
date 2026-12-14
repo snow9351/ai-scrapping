@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block head %}{% if tests and tests[0].status == "checking" %}<meta http-equiv="refresh" content="15">{% endif %}{% endblock %}
+{% block title %}{{ s.email }} · Senders · Outreach{% endblock %}
+{% block top %}
+<p><a href="{{ url_for('sender.senders') }}">← Senders</a></p>
+<div class="row"><h1>{{ s.from_name }} &lt;{{ s.email }}&gt;</h1>
+  {% if health.level == "paused" %}<span class="badge bad">✕ Paused</span>
+  {% elif health.level == "watch" %}<span class="badge watch">! Needs a look</span>
+  {% else %}<span class="badge ok">✓ No problems found</span>{% endif %}</div>
+{% endblock %}
+{% block content %}
+<p class="muted">What the app can check about this address. Whether an email reaches the Inbox is decided by Gmail
+  (the account's history, the content, how recipients react), so nothing here can promise the Inbox; it finds and
+  stops the problems that are known to send email to Spam.</p>
+{% if test_mode %}<p class="warn">Test mode (MAIL_DRIVER=log): nothing is really sent, so test emails, bounces and inbox checks don't run.</p>{% endif %}
+
+{% if health.pause %}
+<div class="card stack">
+  <p class="flash error" style="margin:0"><b>Sending from this address is paused.</b> {{ health.pause }}</p>
+  <form method="post" action="{{ url_for('sender.sender_resume', sender_id=s.id) }}">
+    <button class="btn2">Resume sending now</button></form>
+</div>
+{% endif %}
+
+<div class="grid2">
+  <section class="card stack">
+    <div class="row between"><h2 style="margin:0">Authentication (SPF · DKIM · DMARC)</h2>
+      <form method="post" action="{{ url_for('sender.sender_check_dns', sender_id=s.id) }}"><button class="btn2">Check again</button></form></div>
+    {% if auth %}
+      <p class="muted" style="margin:0">{% if auth.kind == "gmail" %}Personal Gmail address: Google takes care of these records.
+        {% else %}Domain <b>{{ auth.domain }}</b>, checked in DNS {{ auth.checked[:16].replace("T", " ") }} UTC.{% endif %}</p>
+      <table class="checks-table">
+        {% for c in auth.checks %}
+        <tr><td>{% if c.status == "pass" %}<span class="badge ok">✓ {{ c.name }}</span>
+              {% elif c.status == "warn" %}<span class="badge watch">! {{ c.name }}</span>
+              {% elif c.status == "fail" %}<span class="badge bad">✕ {{ c.name }}</span>
+              {% else %}<span class="badge">? {{ c.name }}</span>{% endif %}</td>
+            <td class="wrap">{{ c.text }}</td></tr>
+        {% endfor %}
+      </table>
+      <p class="hint">DNS shows what the domain publishes. What Gmail actually saw is in the test email results below (SPF/DKIM/DMARC from the received email's headers).</p>
+    {% else %}<p class="muted">Couldn't check DNS right now. Try "Check again".</p>{% endif %}
+  </section>
+
+  <section class="card stack">
+    <h2 style="margin:0">Last 7 days</h2>
+    <table>
+      <tr><td>Emails sent</td><td><b>{{ health.sent }}</b></td></tr>
+      <tr><td>Bounced (address doesn't exist)</td><td><b>{{ health.bounced }}</b>{% if health.sent %} <span class="muted">({{ "%.1f"|format(health.bounce_rate * 100) }}%, keep under 2%)</span>{% endif %}</td></tr>
+      <tr><td>Opted out</td><td><b>{{ health.optouts }}</b>{% if health.sent %} <span class="muted">({{ "%.1f"|format(health.optout_rate * 100) }}%)</span>{% endif %}</td></tr>
+      <tr><td>Not sent: no mail server</td><td><b>{{ health.invalid }}</b></td></tr>
+      <tr><td>Failed / SMTP errors</td><td><b>{{ health.failed }}</b> / <b>{{ health.errors }}</b>{% if health.spam_rejects %} <span class="err">({{ health.spam_rejects }} rejected as spam)</span>{% endif %}</td></tr>
+      <tr><td>Today's allowance</td><td><b>{{ used }} / {{ allowance[0] }}</b> in the last 24 hours{% if cap %}, at most {{ cap }} per hour{% endif %}
+        {% if allowance[1] %}<br><span class="muted">{{ allowance[1] }}</span>{% endif %}</td></tr>
+    </table>
+    {% for n in health.notes %}<p class="warn" style="margin:6px 0 0">{{ n }}</p>{% endfor %}
+    {% if not health.notes and not health.pause %}<p class="muted">Nothing worrying in the data the app has.</p>{% endif %}
+    <p class="hint">Gmail's own reputation data (Google Postmaster Tools, postmaster.google.com) is only available for your own domain with enough volume, not for @gmail.com addresses; the numbers above are what the app can measure itself.</p>
+  </section>
+</div>
+
+<section class="card stack">
+  <h2 style="margin:0">Send a test email</h2>
+  <form method="post" action="{{ url_for('sender.sender_test_email', sender_id=s.id) }}" class="row" style="align-items:flex-end">
+    <div style="flex:2;min-width:220px"><label class="lbl" for="to">To</label>
+      <input type="email" id="to" name="to" list="team-boxes" required
+             value="{{ (team_boxes | reject('equalto', s.email.lower()) | first) or current_user.email }}"></div>
+    <datalist id="team-boxes">{% for b in team_boxes %}<option value="{{ b }}">{% endfor %}</datalist>
+    <div style="flex:2;min-width:220px"><label class="lbl" for="campaign_id">Message</label>
+      <select id="campaign_id" name="campaign_id">
+        <option value="">A short test message</option>
+        {% for c in campaigns %}<option value="{{ c.id }}">Campaign: {{ c.name }} — {{ c.subject }}</option>{% endfor %}
+      </select></div>
+    <div><button class="btn">Send test</button></div>
+  </form>
+  <p class="hint">Sent at once, not counted in the daily limit. When the To address is one of the team's Gmail senders
+    (the list offers them), the app looks in that inbox and reports whether it landed in the Inbox (which tab) or Spam,
+    and what SPF/DKIM/DMARC said. For any other address, look yourself: in Gmail, open it, then More (⋮) &gt; Show original.
+    Sending to its own address tells you nothing about Spam.</p>
+  {% if tests %}
+  <table>
+    <tr><th>When</th><th>To</th><th>Subject</th><th>Result</th><th>SPF · DKIM · DMARC</th></tr>
+    {% for t in tests %}
+    <tr>
+      <td class="muted">{{ t.created_at|dt }}</td>
+      <td>{{ t.to_email }}</td>
+      <td class="wrap">{{ t.subject }}</td>
+      <td>{% if t.status == "inbox" %}<span class="badge ok">✓ {{ t.placement }}</span>
+          {% elif t.status == "spam" %}<span class="badge bad">✕ Spam</span>
+          {% elif t.status == "checking" %}<span class="badge">… checking</span>
+          {% elif t.status == "error" %}<span class="badge bad">✕ Error</span>
+          {% elif t.status == "not_found" %}<span class="badge watch">? Not found</span>
+          {% else %}<span class="badge">Sent</span>{% endif %}
+          {% if t.detail %}<br><span class="muted small">{{ t.detail }}</span>{% endif %}</td>
+      <td>{% set a = auth_json.get(t.id) %}{% if a %}{% for k in ["spf", "dkim", "dmarc"] %}
+            <span class="badge {{ 'ok' if a.get(k) == 'pass' else 'bad' }}">{{ '✓' if a.get(k) == 'pass' else '✕' }} {{ k|upper }} {{ a.get(k, '—') }}</span>
+          {% endfor %}{% else %}<span class="muted">—</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+
+<section class="card stack">
+  <div class="row between"><h2 style="margin:0">Bounces &amp; opt-out replies</h2>
+    {% if s.app_password and not test_mode %}<form method="post" action="{{ url_for('sender.sender_scan', sender_id=s.id) }}"><button class="btn2">Check inbox now</button></form>{% endif %}</div>
+  <p class="muted" style="margin:0">Gmail reports a non-existent address minutes after sending, with a "Mail Delivery Subsystem" email in this
+    inbox. The app reads this inbox (read-only, nothing is marked read or moved) {% if mailbox_on %}every 15 minutes{% else %}— <b>turned off</b> with MAILBOX_CHECKS=off{% endif %}:
+    a bounce marks the email bounced and opts the address out; a reply asking to unsubscribe opts the person out.</p>
+  <p style="margin:0">{% if st.mailbox_checked_at %}Last checked {{ st.mailbox_checked_at|dt }}.{% else %}Not checked yet.{% endif %}
+    {% if st.mailbox_error %}<br><span class="err">{{ st.mailbox_error }}</span>{% endif %}</p>
+  {% if not reply_readable %}<p class="warn" style="margin:0">Replies (and "unsubscribe" requests) go to <b>{{ reply_to }}</b>, which the app can't read.
+    When someone asks there to stop, an admin can opt them out on the Contacts page.</p>{% endif %}
+</section>
+
+<section class="card stack">
+  <h2 style="margin:0">Delivery log <span class="muted">(last 100 events for this address, shared by every member who sends from it)</span></h2>
+  {% if not events %}<p class="muted">No delivery problems recorded.</p>{% else %}
+  <table>
+    <tr><th>When</th><th>What</th><th>Recipient</th><th>Code</th><th>Server reply / details</th><th>What the app did</th></tr>
+    {% for e in events %}
+    <tr>
+      <td class="muted" style="white-space:nowrap">{{ e.created_at|dt }}</td>
+      <td>{{ labels.get(e.kind, e.kind) }}</td>
+      <td>{{ e.recipient or "" }}</td>
+      <td>{{ e.smtp_code or "" }} {{ e.status_code or "" }}</td>
+      <td class="wrap small">{{ e.detail or "" }}</td>
+      <td class="small">{{ e.action or "" }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+{% endblock %}

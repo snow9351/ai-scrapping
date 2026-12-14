@@ -32,30 +32,42 @@
     </form>
 
     <div class="row" style="gap:6px">
-      {% for s in ["queued", "sent", "logged", "failed", "skipped"] %}<span class="badge">{{ s }}: {{ counts.get(s, 0) }}</span>{% endfor %}
+      {% for s in ["queued", "sent", "logged", "failed", "skipped", "bounced", "invalid"] %}{% if counts.get(s) or s in ("queued", "sent") %}<span class="badge">{{ s }}: {{ counts.get(s, 0) }}</span>{% endif %}{% endfor %}
     </div>
     {% if test_mode %}<p class="warn">Test mode (MAIL_DRIVER=log): emails are printed in the terminal, not sent. Set MAIL_DRIVER=live in .env to really send.</p>{% endif %}
     {% if can_send_error %}<p class="err">{{ can_send_error }}</p>{% endif %}
-    {% if c.error %}<p class="{{ 'warn' if c.status == 'sending' else 'flash error' }}">{{ c.error }}</p>{% endif %}
+    {% if address_pause and not (c.error and c.sender.email in c.error) %}<p class="flash error">Sending from {{ c.sender.email }} is paused: {{ address_pause }}
+      <a href="{{ url_for('sender.sender_detail', sender_id=c.sender.id) }}">Sender details</a></p>{% endif %}
+    {% if c.error %}<p class="{{ 'warn' if c.status == 'sending' else 'flash error' }}">{{ c.error }}{% if c.sender and address_pause %} <a href="{{ url_for('sender.sender_detail', sender_id=c.sender.id) }}">Sender details</a>{% endif %}</p>{% endif %}
 
     {% if c.status == "sending" %}
-      <p><b>Sending automatically</b> in the background, up to {{ rate }} per minute{% if c.sender %} and {{ c.sender.daily_limit }} per 24 hours for {{ c.sender.email }} ({{ used }} used){% endif %}. This page refreshes every 10 seconds.</p>
+      <p><b>Sending automatically</b> in the background, one email at a time{% if c.sender %} from {{ c.sender.email }}, at random gaps of {{ gap }} with an occasional longer break, in random order. Up to {{ allowance[0] }} per 24 hours ({{ used }} used){% if allowance[1] %}, {{ allowance[1] }}{% endif %}, spread over the day{% endif %}.
+        {% if next_in %}<br><span class="muted">Next email in about {{ next_in // 60 }} min {{ next_in % 60 }} s.</span>{% endif %}
+        <br><span class="muted">This page refreshes every 10 seconds.</span></p>
       <form method="post" action="{{ url_for('sender.campaign_op', campaign_id=c.id, op='pause') }}">
         <button class="btn2">Pause sending</button></form>
     {% else %}
       <form method="post" action="{{ url_for('sender.campaign_op', campaign_id=c.id, op='start') }}">
         <button class="btn" {% if not counts.get("queued") or can_send_error %}disabled{% endif %}>Start sending ({{ counts.get("queued", 0) }} queued)</button>
       </form>
-      {% if c.sender %}<p class="muted">Goes out automatically, up to {{ rate }} per minute and {{ c.sender.daily_limit }} per 24 hours for {{ c.sender.email }} ({{ used }} used in the last 24 hours).</p>{% endif %}
+      {% if c.sender %}<p class="muted">Goes out automatically at irregular times, like a person sending by hand: a random gap of {{ gap }} after each email, sometimes a longer break, recipients in random order. At most {{ allowance[0] }} per 24 hours for {{ c.sender.email }} ({{ used }} used in the last 24 hours){% if allowance[1] %}: {{ allowance[1] }}{% endif %}, spread over several hours.
+        <a href="{{ url_for('sender.sender_detail', sender_id=c.sender.id) }}">Send a test email first</a>.</p>{% endif %}
     {% endif %}
     {% if counts.get("failed") %}
     <form method="post" action="{{ url_for('sender.campaign_op', campaign_id=c.id, op='retry') }}">
       <button class="btn2">Retry {{ counts.get("failed") }} failed</button></form>
     {% endif %}
     {% if not counts.get("queued") and not counts.get("failed") and not can_send_error %}<p class="err">Nobody is waiting to be sent. Tick recipients below and click "Add ticked contacts" first.</p>{% endif %}
-    <p class="muted">Opted-out contacts are skipped automatically.</p>
+    <p class="muted">Opted-out contacts are skipped automatically. Addresses whose domain has no mail server aren't sent to, and Gmail's bounce reports opt bad addresses out.</p>
   </section>
 </div>
+
+{% if content_warnings %}
+<section class="card stack">
+  <h2 style="margin:0">Content check <span class="muted">(things spam filters are suspicious of; none of them is a rule, and fixing them can't guarantee the Inbox)</span></h2>
+  <ul class="items">{% for w in content_warnings %}<li>! {{ w }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
 
 {% include "sender/_add_address.html" %}
 

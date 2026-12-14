@@ -189,6 +189,7 @@ def _history(m: User, own: bool):
         campaigns=campaigns, sent_by_campaign=sent_by_campaign,
         messages=messages, msg_total=msg_total, page=page, pages=max(1, -(-msg_total // MSG_PAGE_SIZE)),
         activity=service.recent_activity(db, 200, m.id), labels=service.ACTION_LABELS,
+        work=service.work_days(db, m.id, 30), templates=service.member_templates(db, m.id),
         invite_base=_app_url() + "/invite/",
     )
 
