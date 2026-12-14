@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}My account · Outreach{% endblock %}
+{% block top %}<h1>My account</h1>
+<p class="muted">{{ current_user.label }} · {{ current_user.role }} · joined {{ current_user.created_at|dt("%Y-%m-%d") }}</p>{% endblock %}
+{% block content %}
+<div class="stack" style="max-width:560px">
+  <form method="post" action="{{ url_for('team.account_save', what='name') }}" class="card stack">
+    <h2 style="margin:0">Name</h2>
+    <div><label class="lbl" for="name">Your name</label>
+      <input type="text" id="name" name="name" value="{{ current_user.name or '' }}" maxlength="200" required placeholder="Jane Smith"></div>
+    <p class="hint" style="margin:0">Shown in the header, on the Dashboard and in work history. Your senders' "From name" (what recipients see) is set separately on the Senders page.</p>
+    <div><button class="btn">Save name</button></div>
+  </form>
+
+  <form method="post" action="{{ url_for('team.account_save', what='email') }}" class="card stack">
+    <h2 style="margin:0">Login email</h2>
+    <div><label class="lbl" for="email">New email</label>
+      <input type="email" id="email" name="email" value="{{ current_user.email }}" maxlength="254" required autocomplete="username"></div>
+    <div><label class="lbl" for="cur1">Current password</label>
+      <input type="password" id="cur1" name="current_password" required autocomplete="current-password"></div>
+    <p class="hint" style="margin:0">You log in with this email. It doesn't change your senders or where replies go.</p>
+    <div><button class="btn">Change email</button></div>
+  </form>
+
+  <form method="post" action="{{ url_for('team.account_save', what='password') }}" class="card stack">
+    <h2 style="margin:0">Password</h2>
+    <div><label class="lbl" for="cur2">Current password</label>
+      <input type="password" id="cur2" name="current_password" required autocomplete="current-password"></div>
+    <div><label class="lbl" for="password">New password</label>
+      <input type="password" id="password" name="password" minlength="{{ min_password }}" required autocomplete="new-password"></div>
+    <div><label class="lbl" for="password2">New password again</label>
+      <input type="password" id="password2" name="password2" minlength="{{ min_password }}" required autocomplete="new-password"></div>
+    <p class="hint" style="margin:0">At least {{ min_password }} characters. Other browsers where you're logged in will be logged out.</p>
+    <div><button class="btn">Change password</button></div>
+  </form>
+</div>
+{% endblock %}

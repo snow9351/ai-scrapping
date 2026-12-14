@@ -28,7 +28,7 @@
       </details>
       {% else %}<a href="{{ url_for('team.my_history') }}">My history</a>{% endif %}
       <span class="spacer"></span>
-      <span class="me">{{ current_user.label }}</span>
+      <a class="me" href="{{ url_for('team.account') }}" title="My account: name, email, password">{{ current_user.label }} ▾</a>
       <form class="inline" method="post" action="{{ url_for('team.logout') }}"><button class="link">Log out</button></form>
     </nav>
   </header>

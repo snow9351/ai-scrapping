@@ -21,6 +21,7 @@ class Sender(Base):
     email: Mapped[str] = mapped_column(String(254))
     owner_id: Mapped[int | None] = mapped_column(Integer, index=True)  # member who uses this sender
     reply_to: Mapped[str | None] = mapped_column(String(254))  # replies go here (the member's own email)
+    postal_address: Mapped[str | None] = mapped_column(String(300))  # shown in the footer (EMAIL_FOOTER=full)
     method: Mapped[str] = mapped_column(String(20), default="gmail")  # gmail | brevo
     app_password: Mapped[str | None] = mapped_column(String(200))  # Google App Password (gmail only)
     daily_limit: Mapped[int] = mapped_column(Integer, default=100)  # max emails per rolling 24 hours

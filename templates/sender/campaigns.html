@@ -3,7 +3,6 @@
 {% block top %}<h1>Campaigns</h1>{% endblock %}
 {% block content %}
 {% if test_mode %}<p class="warn">Test mode (MAIL_DRIVER=log): emails are printed in the terminal, not sent. Set MAIL_DRIVER=live in .env to send for real.</p>{% endif %}
-{% if compliance.missing %}<p class="flash error">Before sending emails, set {{ compliance.missing|join(", ") }} in .env (CAN-SPAM requires a postal address in every email).</p>{% endif %}
 {% if not senders %}<p class="flash error">No sender yet. <a href="{{ url_for('sender.senders') }}">Add the email account you send from</a>.</p>{% endif %}
 {% if not test_mode and compliance.local_url %}<p class="flash error">APP_URL is {{ compliance.app_url }}: unsubscribe links in real emails would point to your own computer. Sending is blocked until the site has a public address.</p>{% endif %}
 

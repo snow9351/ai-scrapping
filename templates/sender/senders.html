@@ -24,7 +24,8 @@
                 {% elif s.email in brevo %}<span class="err">not verified yet</span>
                 {% else %}<span class="err">not in Brevo</span>{% endif %}{% endif %}
             {% endif %}</td>
-        <td class="muted">{{ s.reply_to or s.email }}</td>
+        <td class="muted">{{ s.reply_to or s.email }}
+          {% if footer == "full" and not s.postal_address %}<br><span class="err">no postal address</span>{% endif %}</td>
         <td>{{ used[s.id] }} / {{ s.daily_limit }}</td>
         <td>{% set h = health[s.id] %}
           {% if h.level == "paused" %}<span class="badge bad">✕ Paused</span>
@@ -80,6 +81,12 @@
       <input type="email" id="reply_to" name="reply_to" value="{{ s.reply_to or '' if s else '' }}"
              placeholder="{{ 'empty = the member’s own email' if current_user.is_admin else current_user.email }}">
       <p class="hint">Where replies arrive. Leave empty to use the member's own login email.</p></div>
+    <div><label class="lbl" for="postal_address">Postal address</label>
+      <input type="text" id="postal_address" name="postal_address" maxlength="300" value="{{ s.postal_address or '' if s else '' }}"
+             placeholder="21A Main St, Queens, NY 11373, USA">
+      <p class="hint">{% if footer == "full" %}<b>Required:</b> shown at the end of every email from this sender, under the From name (US law, CAN-SPAM).
+        {% else %}Shown at the end of emails only when the full footer is on (EMAIL_FOOTER=full); right now it isn't.{% endif %}
+        Use your own or your business's real address.</p></div>
     <div><label class="lbl" for="daily_limit">Daily limit</label>
       <input type="number" id="daily_limit" name="daily_limit" min="1" max="2000" value="{{ s.daily_limit if s else 100 }}" required>
       <p class="hint">Max emails per 24 hours. Counted for the whole address, so members sharing one Gmail share its limit. Gmail allows about 500/day (Workspace about 2,000); start low (20–50) for cold outreach. A new address also warms up: it starts at a few emails a day and gets more each day, up to this limit.</p></div>

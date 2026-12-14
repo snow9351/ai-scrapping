@@ -2,7 +2,6 @@
 {% block title %}New campaign · Outreach{% endblock %}
 {% block top %}<div class="row between"><h1>New campaign</h1><a href="{{ url_for('sender.campaigns') }}" class="muted">← Campaigns</a></div>{% endblock %}
 {% block content %}
-{% if compliance.missing %}<p class="flash error">Before sending emails, set {{ compliance.missing|join(", ") }} in .env.</p>{% endif %}
 <form method="post" action="{{ url_for('sender.create_campaign') }}" class="card stack" id="editor"
       data-draft-key="outreach:new-campaign-draft:{{ current_user.id }}">
   <div class="row between">

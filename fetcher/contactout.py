@@ -131,6 +131,8 @@ def search_people(filters: dict, page: int, page_size: int) -> dict:
                 "company": company,
                 "location": _s(p.get("location")),
                 "linkedin_url": url or None,
+                "phone": next((_s(x) for x in ((p.get("contact_info") or {}).get("phones") or [])
+                              if _s(x)), None),  # only if ContactOut included one
                 "headline": _s(p.get("headline")),
                 "industry": _s(p.get("industry")),
                 "seniority": _s(p.get("seniority")),

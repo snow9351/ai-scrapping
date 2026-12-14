@@ -29,7 +29,8 @@ def contacts():
     fetch_job = db.get(FetchJob, job) if job else None
     return render_template("contacts/contacts.html", contacts=rows, total=total, q=q, page=page,
                            pages=max(1, -(-total // PAGE_SIZE)), job=job,
-                           job_name=fetch_job.name if fetch_job else None)
+                           job_name=fetch_job.name if fetch_job else None,
+                           reach_fields=service.REACH_FIELDS, reach_links=service.reach_links)
 
 
 @bp.get("/<int:contact_id>")
@@ -43,6 +44,7 @@ def contact_detail(contact_id):
             return []
     profile = load(c.profile_json) if c.profile_json else None
     return render_template("contacts/contact.html", c=c, experience=load(c.experience),
+                           reach=service.reach_links(c), reach_fields=service.REACH_FIELDS,
                            education=load(c.education), skills=load(c.skills),
                            profile_pretty=json.dumps(profile, indent=2) if profile else None)
 
@@ -71,7 +73,8 @@ def add_contact():
         flash("Enter a valid email.", "error")
         return redirect(url_for("contacts.contacts"))
     row = {"email": email, **{k: request.form.get(k, "").strip()[:200] or None
-                             for k in ("full_name", "title", "company", "location")}}
+                             for k in ("full_name", "title", "company", "location")},
+           **{k: request.form.get(k) for k in service.REACH_KEYS}, "notes": request.form.get("notes")}
     r = service.save_contacts(Session(), [row], "manual", added_by=current_user_id())
     if r["added"]:
         log_activity("contact_added", email)
@@ -81,6 +84,32 @@ def add_contact():
     else:
         flash(f"{email} was already saved (details updated).", "ok")
     return redirect(url_for("contacts.contacts"))
+
+
+@bp.post("/<int:contact_id>/details")
+def save_details(contact_id):
+    """Edit a contact's name, job and contact details (phone, WhatsApp, Telegram, Discord, X, website, notes)."""
+    db = Session()
+    c = db.get(Contact, contact_id) or abort(404)
+    f = request.form
+    for k in ("full_name", "title", "company", "location"):
+        setattr(c, k, f.get(k, "").strip()[:200] or None)
+    linkedin = f.get("linkedin_url", "").strip()
+    c.linkedin_url = linkedin[:500] if linkedin.lower().startswith(("https://", "http://")) else None
+    bad = []
+    for k, label, _ in service.REACH_FIELDS:
+        raw = f.get(k, "").strip()
+        value = service.clean_reach(k, raw)
+        if raw and not value:
+            bad.append(label)
+            continue  # keep the old value rather than saving something unusable
+        setattr(c, k, value)
+    c.notes = f.get("notes", "").strip()[:5000] or None
+    db.commit()
+    log_activity("contact_changed", f"edited details of {c.email}")
+    flash("Details saved." + (f" Not saved (doesn't look valid): {', '.join(bad)}." if bad else ""),
+          "error" if bad else "ok")
+    return redirect(url_for("contacts.contact_detail", contact_id=c.id))
 
 
 @bp.post("/<int:contact_id>/<op>")

@@ -26,6 +26,7 @@ ACTION_LABELS = {
     "recipients_removed": "Removed recipients", "sending_started": "Started sending",
     "sending_paused": "Paused sending", "sender_saved": "Saved a sender", "sender_deleted": "Deleted a sender",
     "template_saved": "Saved a template", "template_deleted": "Deleted a template",
+    "account_updated": "Changed their account",
 }
 
 
@@ -155,7 +156,8 @@ def sent_messages(db, user_id=None, limit: int = 50, offset: int = 0):
         sender = senders.get(m.sender_id) or camp.sender
         from_name = sender.from_name if sender else ""
         text, _ = render_body(camp.body, c.full_name, c.company, c.unsubscribe_token, from_name,
-                              (sender.reply_to or sender.email) if sender else None)
+                              (sender.reply_to or sender.email) if sender else None,
+                              postal_address=sender.postal_address if sender else None)
         rows.append({"msg": m, "contact": c, "campaign": camp, "subject": camp.subject, "text": text,
                      "from": f"{from_name} <{sender.email}>" if sender else "(deleted sender)"})
     return rows, total

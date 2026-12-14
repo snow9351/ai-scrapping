@@ -67,6 +67,68 @@ def login():
     return render_template("team/login.html", next=nxt, public=True)
 
 
+# ---------------------------------------------------------------- my account (every member)
+
+@bp.get("/account")
+def account():
+    return render_template("team/account.html", min_password=auth.MIN_PASSWORD)
+
+
+@bp.post("/account/<what>")
+def account_save(what):
+    """Change your own name, login email or password. Email and password need the current password."""
+    db = Session()
+    me = db.get(User, g.user.id)
+    back = redirect(url_for("team.account"))
+    if what == "name":
+        name = " ".join(request.form.get("name", "").split())[:200]
+        if not name:
+            flash("Enter a name.", "error")
+            return back
+        old = me.name or me.email
+        me.name = name
+        db.commit()
+        service.log_activity("account_updated", f"name: {old} -> {name}")
+        flash("Name saved.", "ok")
+        return back
+    if what not in ("email", "password"):
+        abort(404)
+    ip = request.remote_addr or "?"
+    if auth.too_many_attempts(ip):
+        flash("Too many wrong passwords. Wait 15 minutes and try again.", "error")
+        return back
+    if not check_password_hash(me.password_hash or "", request.form.get("current_password", "")):
+        auth.record_failure(ip)
+        flash("Your current password is wrong.", "error")
+        return back
+    if what == "email":
+        email = request.form.get("email", "").strip().lower()[:254]
+        if not EMAIL_RE.match(email):
+            flash("Enter a valid email.", "error")
+        elif email == me.email:
+            flash("That is already your login email.", "error")
+        elif db.scalar(select(User.id).where(func.lower(User.email) == email)):
+            flash("Another account already uses that email.", "error")
+        else:
+            old = me.email
+            me.email = email
+            db.commit()
+            service.log_activity("account_updated", f"login email: {old} -> {email}")
+            flash(f"Login email changed. Log in with {email} from now on.", "ok")
+        return back
+    pw, pw2 = request.form.get("password", ""), request.form.get("password2", "")
+    error = _password_error(pw, pw2)
+    if error:
+        flash(error, "error")
+        return back
+    me.password_hash = generate_password_hash(pw)
+    db.commit()
+    auth.login_user(me)  # other sessions (other browsers) are logged out; this one stays in
+    service.log_activity("account_updated", "password changed")
+    flash("Password changed. You're still logged in here; other browsers were logged out.", "ok")
+    return back
+
+
 @bp.post("/logout")
 def logout():
     auth.logout_user()

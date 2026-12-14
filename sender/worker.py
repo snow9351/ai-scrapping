@@ -169,7 +169,8 @@ def _send_one(db, campaign: Campaign, sender: Sender, msg: EmailMessage) -> bool
             suppress_email(db, email, "invalid")
             return False
     text, html, unsub = render_email(campaign.body, campaign.design, c.full_name, c.company, c.unsubscribe_token,
-                                     sender.from_name, sender.reply_to or sender.email, campaign.subject)
+                                     sender.from_name, sender.reply_to or sender.email, campaign.subject,
+                                     postal_address=sender.postal_address)
     r = providers.send(providers.Email(
         to=c.email, to_name=c.full_name, from_name=sender.from_name, from_address=sender.email,
         reply_to=sender.reply_to, subject=campaign.subject, text=text, unsubscribe_url=unsub,

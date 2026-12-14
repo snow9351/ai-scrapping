@@ -20,11 +20,10 @@ log = logging.getLogger("outreach.sender")
 
 def compliance_settings() -> dict:
     s = {
-        "postal_address": os.environ.get("SENDER_POSTAL_ADDRESS", "").strip(),
         "app_url": os.environ.get("APP_URL", "http://localhost:5000").rstrip("/"),
         "driver": providers.driver_name(),
         # What is added to the end of every email:
-        #   full  = "--", the From name, the postal address and an unsubscribe link (CAN-SPAM style)
+        #   full  = "--", the From name, the sender's postal address and an unsubscribe link (CAN-SPAM style)
         #   short = only one unsubscribe line
         #   off   = nothing visible (the List-Unsubscribe header is still sent, so Gmail/Outlook
         #           show their own Unsubscribe button and opt-outs keep working)
@@ -36,7 +35,7 @@ def compliance_settings() -> dict:
     #   link  = an unsubscribe link to this site (shows APP_URL, e.g. your IP address)
     #   reply = "reply unsubscribe" to the sender's Reply-To; no web address in the email at all
     s["unsubscribe_by"] = "reply" if os.environ.get("UNSUBSCRIBE_BY", "link").strip().lower() == "reply" else "link"
-    s["missing"] = ["SENDER_POSTAL_ADDRESS"] if s["footer"] == "full" and not s["postal_address"] else []
+    s["missing"] = []  # the postal address is set per sender (Senders page), checked in check_can_send
     host = (urlsplit(s["app_url"]).hostname or "").lower()
     # Real recipients can't open an unsubscribe link that points at your own computer.
     s["local_url"] = s["unsubscribe_by"] == "link" and (
@@ -45,7 +44,7 @@ def compliance_settings() -> dict:
 
 
 def render_email(template: str, design_json, full_name, company, token, from_name, reply_to=None,
-                 subject: str = "") -> tuple[str, str | None, str]:
+                 subject: str = "", postal_address: str | None = None) -> tuple[str, str | None, str]:
     """Personalised email + the footer chosen by EMAIL_FOOTER / UNSUBSCRIBE_BY.
     Returns (text, html or None for plain emails, unsubscribe_url).
     The url is a mailto: address when UNSUBSCRIBE_BY=reply."""
@@ -70,16 +69,19 @@ def render_email(template: str, design_json, full_name, company, token, from_nam
     elif s["footer"] == "short":
         footer, footer_html = f"\n\n{opt_out}", opt_out_html
     else:
-        footer = f"\n\n--\n{from_name}\n{s['postal_address']}\n{opt_out}"
-        footer_html = f"{escape(from_name)}<br>{escape(s['postal_address'])}<br>{opt_out_html}"
+        address = (postal_address or "").strip()
+        footer = f"\n\n--\n{from_name}\n" + (f"{address}\n" if address else "") + opt_out
+        footer_html = escape(from_name) + "<br>" + (f"{escape(address)}<br>" if address else "") + opt_out_html
     d = design.loads(design_json) if isinstance(design_json, (str, type(None))) else design_json
     html = design.render_html(d, body, footer_html, fill, subject) if d else None
     return body + footer, html, unsubscribe_url
 
 
-def render_body(template: str, full_name, company, token, from_name, reply_to=None) -> tuple[str, str]:
+def render_body(template: str, full_name, company, token, from_name, reply_to=None,
+                postal_address=None) -> tuple[str, str]:
     """Plain-text version only. Returns (text, unsubscribe_url)."""
-    text, _, url = render_email(template, None, full_name, company, token, from_name, reply_to)
+    text, _, url = render_email(template, None, full_name, company, token, from_name, reply_to,
+                                postal_address=postal_address)
     return text, url
 
 
@@ -91,6 +93,9 @@ def check_can_send(campaign: Campaign) -> None:
     sender = campaign.sender
     if not sender:
         raise ValueError("Choose a sender (From account) for this campaign first.")
+    if s["footer"] == "full" and not (sender.postal_address or "").strip():
+        raise ValueError(f"Add a postal address to sender {sender.email} on the Senders page: with the full "
+                         "footer it goes at the end of every email (CAN-SPAM).")
     if providers.test_mode():
         return
     if s["local_url"]:
@@ -101,22 +106,6 @@ def check_can_send(campaign: Campaign) -> None:
 
 
 # ---------------------------------------------------------------- senders
-
-def seed_sender_from_env():
-    """First run: turn the old MAIL_FROM_NAME / MAIL_FROM_ADDRESS settings into a sender."""
-    name = os.environ.get("MAIL_FROM_NAME", "").strip()
-    email = os.environ.get("MAIL_FROM_ADDRESS", "").strip().lower()
-    if not (name and email):
-        return
-    db = Session()
-    try:
-        if not db.scalar(select(func.count()).select_from(Sender)):
-            db.add(Sender(from_name=name, email=email))
-            db.commit()
-    finally:
-        db.close()
-        Session.remove()
-
 
 def brevo_sender_status(senders) -> dict:
     """{email: active?} for addresses verified in Brevo. {} if no sender uses Brevo or on error."""

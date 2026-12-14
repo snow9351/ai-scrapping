@@ -46,6 +46,14 @@ _ADDED_COLUMNS = [
     ("campaigns", "design", "TEXT"),
     ("campaign_templates", "design", "TEXT"),
     ("email_messages", "to_email", "VARCHAR(254)"),
+    ("contacts", "phone", "VARCHAR(50)"),
+    ("contacts", "whatsapp", "VARCHAR(50)"),
+    ("contacts", "telegram", "VARCHAR(100)"),
+    ("contacts", "discord", "VARCHAR(100)"),
+    ("contacts", "twitter", "VARCHAR(100)"),
+    ("contacts", "website", "VARCHAR(500)"),
+    ("contacts", "notes", "TEXT"),
+    ("senders", "postal_address", "VARCHAR(300)"),
 ]
 
 

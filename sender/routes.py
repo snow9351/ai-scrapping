@@ -113,7 +113,7 @@ def preview_email():
     text, html, _ = service.render_email(
         request.form.get("body", "")[:20000], d, "Alex Example", "Example Co", "preview",
         sender.from_name if sender else "(your name)", (sender.reply_to or sender.email) if sender else None,
-        request.form.get("subject", "")[:200])
+        request.form.get("subject", "")[:200], postal_address=sender.postal_address if sender else None)
     return {"html": html or _plain_preview(text)}
 
 
@@ -220,7 +220,8 @@ def campaign_detail(campaign_id):
                           .order_by(EmailMessage.id.desc()).limit(200)).all()
     preview, preview_html, _ = service.render_email(
         c.body, c.design, "Alex Example", "Example Co", "preview", c.sender.from_name if c.sender else "(your name)",
-        (c.sender.reply_to or c.sender.email) if c.sender else None, c.subject)
+        (c.sender.reply_to or c.sender.email) if c.sender else None, c.subject,
+        postal_address=c.sender.postal_address if c.sender else None)
 
     # Recipient picker: contacts that can still be added to this campaign.
     q = request.args.get("q", "").strip()
@@ -441,6 +442,7 @@ def senders():
                            members=[u for u in users.values() if u.active],
                            used={s.id: service.daily_used(db, s.id) for s, _ in rows},
                            brevo=service.brevo_sender_status([s for s, _ in rows]),
+                           footer=service.compliance_settings()["footer"],
                            test_mode=providers.test_mode())
 
 
@@ -461,6 +463,8 @@ def _sender_form(db):
         "daily_limit": form_int("daily_limit", 1, 2000),
         # Google shows App Passwords as "abcd efgh ijkl mnop"; spaces don't matter.
         "app_password": "".join(f.get("app_password", "").split())[:200] or None,
+        # One line, e.g. "21A Main St, Queens, NY 11373, USA" (CAN-SPAM wants a real postal address)
+        "postal_address": " ".join(f.get("postal_address", "").split())[:300] or None,
     }
     if not owner or not owner.active:
         return v, "Choose an active member."
@@ -634,12 +638,14 @@ def sender_test_email(sender_id):
     if cid:
         campaign = _get_campaign(db, cid)
         text, html, unsub = service.render_email(campaign.body, campaign.design, None, None, "test",
-                                                  s.from_name, s.reply_to or s.email, campaign.subject)
+                                                  s.from_name, s.reply_to or s.email, campaign.subject,
+                                                  postal_address=s.postal_address)
         subject = f"{campaign.subject} [Test {token}]"
     else:
         text, html, unsub = service.render_email(
             "Hi,\n\nThis is a test email from Outreach, to check that sending from this address works "
-            "and where it lands.\n\nThanks!", None, None, None, "test", s.from_name, s.reply_to or s.email)
+            "and where it lands.\n\nThanks!", None, None, None, "test", s.from_name, s.reply_to or s.email,
+            postal_address=s.postal_address)
         subject = f"Checking in [Test {token}]"
     r = providers.send(providers.Email(
         to=to, to_name=None, from_name=s.from_name, from_address=s.email, reply_to=s.reply_to, subject=subject,

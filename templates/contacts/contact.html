@@ -15,9 +15,43 @@
     <p class="muted" style="font-size:14px;margin:4px 0">
       {{ [c.title, c.company]|select|join(" at ") }}{% if c.location %} · {{ c.location }}{% endif %}</p>
     <p style="margin:4px 0">{{ c.email }} <span class="badge">{{ c.status }}</span>
-      {% if c.linkedin_url %} · <a href="{{ c.linkedin_url }}" target="_blank" rel="noreferrer">LinkedIn</a>{% endif %}</p>
+      {% if c.linkedin_url %} · <a href="{{ c.linkedin_url }}" target="_blank" rel="noreferrer">LinkedIn</a>{% endif %}
+      {% for r in reach %} · {% if r.href %}<a href="{{ r.href }}" target="_blank" rel="noreferrer">{{ r.label }}</a>{% else %}{{ r.label }}: {{ r.text }}{% endif %}{% endfor %}</p>
     <p class="muted" style="margin:4px 0">{{ [c.industry, c.seniority, c.job_function]|select|join(" · ") }}</p>
   </div>
+</section>
+
+<section class="card stack">
+  <h2 style="margin:0">Contact details</h2>
+  {% if reach %}
+  <table class="checks-table">
+    {% for r in reach %}
+    <tr><td class="muted">{{ r.label }}</td>
+      <td>{% if r.href %}<a href="{{ r.href }}" target="_blank" rel="noreferrer">{{ r.text }}</a>{% else %}{{ r.text }}{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted" style="margin:0">No phone, chat or website saved yet.</p>{% endif %}
+  {% if c.notes %}<div><span class="lbl">Notes</span><p style="white-space:pre-wrap;margin:0">{{ c.notes }}</p></div>{% endif %}
+
+  <details {% if not reach and not c.notes %}open{% endif %}>
+    <summary>Edit details</summary>
+    <form method="post" action="{{ url_for('contacts.save_details', contact_id=c.id) }}" class="stack" style="margin-top:12px">
+      <div class="grid2 tight">
+        <div><label class="lbl" for="full_name">Name</label><input type="text" id="full_name" name="full_name" value="{{ c.full_name or '' }}" maxlength="200"></div>
+        <div><label class="lbl" for="title">Title</label><input type="text" id="title" name="title" value="{{ c.title or '' }}" maxlength="200"></div>
+        <div><label class="lbl" for="company">Company</label><input type="text" id="company" name="company" value="{{ c.company or '' }}" maxlength="200"></div>
+        <div><label class="lbl" for="location">Location</label><input type="text" id="location" name="location" value="{{ c.location or '' }}" maxlength="200"></div>
+        {% for key, label, example in reach_fields %}
+        <div><label class="lbl" for="{{ key }}">{{ label }}</label>
+          <input type="text" id="{{ key }}" name="{{ key }}" value="{{ c[key] or '' }}" placeholder="{{ example }}" maxlength="500"></div>
+        {% endfor %}
+        <div><label class="lbl" for="linkedin_url">LinkedIn</label><input type="text" id="linkedin_url" name="linkedin_url" value="{{ c.linkedin_url or '' }}" placeholder="https://linkedin.com/in/…" maxlength="500"></div>
+      </div>
+      <div><label class="lbl" for="notes">Notes</label><textarea id="notes" name="notes" rows="3" maxlength="5000" placeholder="Anything the team should know about this person">{{ c.notes or '' }}</textarea></div>
+      <div><button class="btn">Save details</button></div>
+      <p class="hint" style="margin:0">Telegram and X: the @username or a link to the profile. The email address can't be changed here.</p>
+    </form>
+  </details>
 </section>
 
 {% if c.summary %}<section class="card"><h2>About</h2><p style="white-space:pre-wrap;margin:0">{{ c.summary }}</p></section>{% endif %}

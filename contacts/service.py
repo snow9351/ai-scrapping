@@ -2,6 +2,7 @@
 import csv
 import io
 import json
+import re
 
 from sqlalchemy import or_, select
 
@@ -9,6 +10,56 @@ from contacts.models import Contact, Suppression
 
 DETAIL_FIELDS = ["headline", "industry", "seniority", "job_function", "summary", "picture_url"]
 JSON_FIELDS = ["skills", "experience", "education"]
+
+# Other ways to reach a contact: (field, label, example). Also the CSV column names.
+REACH_FIELDS = [
+    ("phone", "Phone", "+1 555 123 4567"),
+    ("whatsapp", "WhatsApp", "+1 555 123 4567"),
+    ("telegram", "Telegram", "@username"),
+    ("discord", "Discord", "username"),
+    ("twitter", "X / Twitter", "@handle"),
+    ("website", "Website", "https://example.com"),
+]
+REACH_KEYS = [k for k, _, _ in REACH_FIELDS]
+_MAX = {"phone": 50, "whatsapp": 50, "telegram": 100, "discord": 100, "twitter": 100, "website": 500}
+# Other column names people use in spreadsheets
+CSV_ALIASES = {"phone_number": "phone", "mobile": "phone", "telephone": "phone", "x": "twitter",
+               "twitter_handle": "twitter", "telegram_username": "telegram", "discord_username": "discord",
+               "url": "website", "site": "website", "note": "notes"}
+
+
+def clean_reach(field: str, value) -> str | None:
+    """Tidy one contact-detail value; None if empty or not usable."""
+    v = (value or "").strip() if isinstance(value, str) else ""
+    if not v:
+        return None
+    if field in ("phone", "whatsapp"):
+        v = re.sub(r"[^\d+()\-. ]", "", v).strip()
+        return v[:50] if re.search(r"\d{5,}", re.sub(r"\D", "", v)) else None
+    if field in ("telegram", "twitter"):  # keep the handle, even if a link was pasted
+        v = re.sub(r"^(https?://)?(www\.)?(t\.me|telegram\.me|twitter\.com|x\.com)/", "", v, flags=re.I)
+        v = v.split("?")[0].strip("/ ")
+        v = v if v.startswith("@") else "@" + v
+        return v[:100] if re.fullmatch(r"@[A-Za-z0-9_]{1,64}", v) else None
+    if field == "website":
+        v = v if re.match(r"^https?://", v, re.I) else "https://" + v
+        return v[:500] if re.fullmatch(r"https?://[^\s\"'<>]+\.[^\s\"'<>]+", v) else None
+    return v[:_MAX.get(field, 200)]
+
+
+def reach_links(c) -> list[dict]:
+    """[{label, text, href or None}] for the contact details a contact has, for the pages."""
+    out = []
+    for key, label, _ in REACH_FIELDS:
+        v = getattr(c, key, None)
+        if not v:
+            continue
+        digits = re.sub(r"[^\d+]", "", v)
+        href = {"phone": f"tel:{digits}", "whatsapp": f"https://wa.me/{digits.lstrip('+')}",
+                "telegram": f"https://t.me/{v.lstrip('@')}", "twitter": f"https://x.com/{v.lstrip('@')}",
+                "website": v}.get(key)
+        out.append({"key": key, "label": label, "text": v, "href": href})
+    return out
 
 
 def save_contacts(db, contacts: list[dict], source="contactout", fetch_job_id=None, added_by=None) -> dict:
@@ -25,6 +76,9 @@ def save_contacts(db, contacts: list[dict], source="contactout", fetch_job_id=No
             continue
 
         details = {f: c.get(f) for f in DETAIL_FIELDS if c.get(f)}
+        details.update({f: v for f in REACH_KEYS if (v := clean_reach(f, c.get(f)))})
+        if c.get("notes"):
+            details["notes"] = str(c["notes"]).strip()[:5000]
         details.update({f: json.dumps(c[f]) for f in JSON_FIELDS if c.get(f)})
         if c.get("profile"):
             details["profile_json"] = json.dumps(c["profile"])
@@ -74,7 +128,9 @@ def contact_filter(stmt, q: str = "", job: int | None = None):
     if q:
         like = f"%{q}%"
         stmt = stmt.where(or_(Contact.email.ilike(like), Contact.full_name.ilike(like), Contact.company.ilike(like),
-                              Contact.title.ilike(like), Contact.location.ilike(like), Contact.industry.ilike(like)))
+                              Contact.title.ilike(like), Contact.location.ilike(like), Contact.industry.ilike(like),
+                              Contact.phone.ilike(like), Contact.telegram.ilike(like), Contact.discord.ilike(like),
+                              Contact.twitter.ilike(like), Contact.notes.ilike(like)))
     return stmt
 
 
@@ -82,11 +138,13 @@ def parse_csv(raw: bytes) -> list[dict]:
     text = raw.decode("utf-8-sig", errors="replace")
     rows = []
     for r in csv.DictReader(io.StringIO(text)):
+        r = {CSV_ALIASES.get(k.strip().lower(), k.strip().lower()): v for k, v in r.items() if k}
         email = (r.get("email") or "").strip()
         if "@" in email and "." in email.split("@")[-1]:
             rows.append({
                 "email": email, "full_name": r.get("full_name") or None, "title": r.get("title") or None,
                 "company": r.get("company") or None, "location": r.get("location") or None,
-                "linkedin_url": r.get("linkedin_url") or None,
+                "linkedin_url": r.get("linkedin_url") or None, "notes": r.get("notes") or None,
+                **{k: r.get(k) or None for k in REACH_KEYS},
             })
     return rows

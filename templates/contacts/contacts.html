@@ -21,11 +21,19 @@
       <input type="text" name="full_name" placeholder="Full name" style="flex:1;min-width:140px">
       <input type="text" name="company" placeholder="Company" style="flex:1;min-width:140px">
     </div>
+    <details>
+      <summary>Phone, WhatsApp, Telegram, Discord, X, website, notes</summary>
+      <div class="grid2 tight" style="margin-top:10px">
+        {% for key, label, example in reach_fields %}<input type="text" name="{{ key }}" placeholder="{{ label }} ({{ example }})" maxlength="500">{% endfor %}
+      </div>
+      <textarea name="notes" rows="2" placeholder="Notes" maxlength="5000" style="margin-top:8px"></textarea>
+    </details>
     <div><button class="btn">Add contact</button></div>
   </form>
   <form method="post" action="{{ url_for('contacts.import_csv') }}" enctype="multipart/form-data" class="card stack">
     <h2>Import CSV</h2>
     <input type="file" name="file" accept=".csv,text/csv" required>
+    <p class="hint" style="margin:0">Columns: email (required), full_name, title, company, location, linkedin_url, phone, whatsapp, telegram, discord, twitter, website, notes.</p>
     <div><button class="btn2">Import CSV</button></div>
   </form>
 </div>
@@ -36,7 +44,7 @@
   {% else %}
   {% set here = request.full_path %}
   <table>
-    <tr><th>Email</th><th>Name</th><th>Title</th><th>Company</th><th>Location</th><th>LinkedIn</th><th>Status</th><th>Added</th><th></th></tr>
+    <tr><th>Email</th><th>Name</th><th>Title</th><th>Company</th><th>Location</th><th>Phone &amp; chat</th><th>Status</th><th>Added</th><th></th></tr>
     {% for c in contacts %}
     <tr>
       <td><a href="{{ url_for('contacts.contact_detail', contact_id=c.id) }}">{{ c.email }}</a></td>
@@ -44,7 +52,8 @@
       <td>{{ c.title or "" }}</td>
       <td>{{ c.company or "" }}</td>
       <td class="muted">{{ c.location or "" }}</td>
-      <td>{% if c.linkedin_url %}<a href="{{ c.linkedin_url }}" target="_blank" rel="noreferrer">Profile</a>{% endif %}</td>
+      <td class="small">{% if c.linkedin_url %}<a href="{{ c.linkedin_url }}" target="_blank" rel="noreferrer">LinkedIn</a><br>{% endif %}
+        {% for r in reach_links(c) %}{% if r.href %}<a href="{{ r.href }}" target="_blank" rel="noreferrer" title="{{ r.label }}">{{ r.label }}: {{ r.text }}</a>{% else %}<span title="{{ r.label }}">{{ r.label }}: {{ r.text }}</span>{% endif %}<br>{% endfor %}</td>
       <td><span class="badge">{{ c.status }}</span></td>
       <td class="muted" style="white-space:nowrap">{{ c.created_at|dt("%Y-%m-%d") }}</td>
       <td style="white-space:nowrap;text-align:right">

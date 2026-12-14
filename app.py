@@ -21,7 +21,6 @@ from core.web import fmt_dt  # noqa: E402
 from fetcher import worker as fetch_worker  # noqa: E402
 from fetcher.routes import bp as fetcher_bp  # noqa: E402
 from sender import mailbox as sender_mailbox  # noqa: E402
-from sender import service as sender_service  # noqa: E402
 from sender import worker as send_worker  # noqa: E402
 from sender.routes import bp as sender_bp  # noqa: E402
 from team import auth  # noqa: E402
@@ -58,7 +57,6 @@ app = create_app()
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     init_db()
-    sender_service.seed_sender_from_env()
     fetch_worker.start_worker()
     send_worker.start_worker()
     sender_mailbox.start_worker()  # bounces and opt-out replies from the senders' inboxes
