@@ -13,7 +13,7 @@ from flask import abort, g, redirect, request, session, url_for
 from core.db import Session
 from team.models import User
 
-PUBLIC_PREFIXES = ("/login", "/setup", "/invite/", "/unsubscribe/", "/static/")
+PUBLIC_PREFIXES = ("/login", "/setup", "/invite/", "/unsubscribe/", "/o/", "/static/")
 MIN_PASSWORD = 10
 
 # ---------------------------------------------------------------- brute-force protection

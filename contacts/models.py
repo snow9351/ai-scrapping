@@ -36,6 +36,9 @@ class Contact(Base):
     profile_json: Mapped[str | None] = mapped_column(Text)  # full profile as ContactOut returned it
     fetch_job_id: Mapped[int | None] = mapped_column(Integer, index=True)
     added_by: Mapped[int | None] = mapped_column(Integer, index=True)  # member who added it (fetch, CSV, manual)
+    # "shared": the whole team can see and email it. "private": only the member who added it (and admins,
+    # who see everything but don't get it in their recipient pickers).
+    visibility: Mapped[str] = mapped_column(String(10), default="shared", index=True)
     source: Mapped[str] = mapped_column(String(30), default="contactout")  # contactout | csv-import | manual
     status: Mapped[str] = mapped_column(String(20), default="active", index=True)  # active | unsubscribed | bounced
     unsubscribe_token: Mapped[str] = mapped_column(String(64), unique=True, default=lambda: secrets.token_urlsafe(24))

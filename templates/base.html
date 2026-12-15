@@ -15,8 +15,8 @@
       {% if current_user.is_admin %}
       <a href="{{ url_for('team.home') }}">Dashboard</a>
       <a href="{{ url_for('fetcher.scraper') }}">Scraper</a>
-      <a href="{{ url_for('contacts.contacts') }}">Contacts</a>
       {% endif %}
+      <a href="{{ url_for('contacts.contacts') }}">Contacts</a>
       <a href="{{ url_for('sender.campaigns') }}">Campaigns</a>
       <a href="{{ url_for('sender.senders') }}">Senders</a>
       {% if current_user.is_admin %}

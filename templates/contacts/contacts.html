@@ -5,6 +5,16 @@
   <h1>Contacts <span class="muted" style="font-size:15px">({{ total }})</span></h1>
   <form method="get" action="{{ url_for('contacts.contacts') }}" class="row">
     {% if job %}<input type="hidden" name="job" value="{{ job }}">{% endif %}
+    <select name="owner" style="width:auto">
+      <option value="">Added by anyone</option>
+      <option value="{{ current_user.id }}" {% if owner == current_user.id %}selected{% endif %}>Added by me</option>
+      {% if current_user.is_admin %}{% for u in members if u.id != current_user.id %}<option value="{{ u.id }}" {% if owner == u.id %}selected{% endif %}>Added by {{ u.label }}</option>{% endfor %}{% endif %}
+    </select>
+    <select name="vis" style="width:auto">
+      <option value="">Private and shared</option>
+      <option value="private" {% if vis == "private" %}selected{% endif %}>Private only</option>
+      <option value="shared" {% if vis == "shared" %}selected{% endif %}>Shared only</option>
+    </select>
     <input type="text" name="q" value="{{ q }}" placeholder="Search name, email, company, location…" style="width:280px">
     <button class="btn2">Search</button>
   </form>
@@ -28,12 +38,21 @@
       </div>
       <textarea name="notes" rows="2" placeholder="Notes" maxlength="5000" style="margin-top:8px"></textarea>
     </details>
+    <div class="row" style="gap:14px">
+      <label class="row" style="gap:4px"><input type="radio" name="visibility" value="private" checked style="width:auto"> Only me</label>
+      <label class="row" style="gap:4px"><input type="radio" name="visibility" value="shared" style="width:auto"> Share with team</label>
+    </div>
     <div><button class="btn">Add contact</button></div>
   </form>
   <form method="post" action="{{ url_for('contacts.import_csv') }}" enctype="multipart/form-data" class="card stack">
     <h2>Import CSV</h2>
     <input type="file" name="file" accept=".csv,text/csv" required>
     <p class="hint" style="margin:0">Columns: email (required), full_name, title, company, location, linkedin_url, phone, whatsapp, telegram, discord, twitter, website, notes.</p>
+    <div class="row" style="gap:14px">
+      <label class="row" style="gap:4px"><input type="radio" name="visibility" value="private" checked style="width:auto"> Only me</label>
+      <label class="row" style="gap:4px"><input type="radio" name="visibility" value="shared" style="width:auto"> Share with team</label>
+    </div>
+    <p class="hint" style="margin:0"><b>Only me:</b> nobody else on the team sees or emails them (admins can see them). Addresses another member already added are skipped either way.</p>
     <div><button class="btn2">Import CSV</button></div>
   </form>
 </div>
@@ -44,7 +63,7 @@
   {% else %}
   {% set here = request.full_path %}
   <table>
-    <tr><th>Email</th><th>Name</th><th>Title</th><th>Company</th><th>Location</th><th>Phone &amp; chat</th><th>Status</th><th>Added</th><th></th></tr>
+    <tr><th>Email</th><th>Name</th><th>Title</th><th>Company</th><th>Location</th><th>Phone &amp; chat</th><th>Status</th><th>Added by</th><th>Added</th><th></th></tr>
     {% for c in contacts %}
     <tr>
       <td><a href="{{ url_for('contacts.contact_detail', contact_id=c.id) }}">{{ c.email }}</a></td>
@@ -54,15 +73,18 @@
       <td class="muted">{{ c.location or "" }}</td>
       <td class="small">{% if c.linkedin_url %}<a href="{{ c.linkedin_url }}" target="_blank" rel="noreferrer">LinkedIn</a><br>{% endif %}
         {% for r in reach_links(c) %}{% if r.href %}<a href="{{ r.href }}" target="_blank" rel="noreferrer" title="{{ r.label }}">{{ r.label }}: {{ r.text }}</a>{% else %}<span title="{{ r.label }}">{{ r.label }}: {{ r.text }}</span>{% endif %}<br>{% endfor %}</td>
-      <td><span class="badge">{{ c.status }}</span></td>
+      <td><span class="badge">{{ c.status }}</span>{% if c.visibility == "private" %} <span class="badge" title="Only the member who added it can see and email it">private</span>{% endif %}</td>
+      <td class="muted">{{ "me" if c.added_by == current_user.id else (users[c.added_by].label if c.added_by in users else "—") }}</td>
       <td class="muted" style="white-space:nowrap">{{ c.created_at|dt("%Y-%m-%d") }}</td>
       <td style="white-space:nowrap;text-align:right">
         {% if c.status == "active" %}
         <form class="inline" method="post" action="{{ url_for('contacts.change_contact', contact_id=c.id, op='optout') }}">
           <input type="hidden" name="back" value="{{ here }}"><button class="link">Opt out</button></form>
         {% endif %}
+        {% if can_manage(current_user, c) %}
         <form class="inline" method="post" action="{{ url_for('contacts.change_contact', contact_id=c.id, op='delete') }}">
           <input type="hidden" name="back" value="{{ here }}"><button class="link danger">Delete</button></form>
+        {% endif %}
       </td>
     </tr>
     {% endfor %}
@@ -72,9 +94,9 @@
 
 {% if pages > 1 %}
 <div class="row">
-  {% if page > 1 %}<a class="btn2" href="{{ url_for('contacts.contacts', q=q, job=job, page=page-1) }}">Previous</a>{% endif %}
+  {% if page > 1 %}<a class="btn2" href="{{ url_for('contacts.contacts', q=q, job=job, owner=owner, vis=vis or None, page=page-1) }}">Previous</a>{% endif %}
   <span>Page {{ page }} of {{ pages }}</span>
-  {% if page < pages %}<a class="btn2" href="{{ url_for('contacts.contacts', q=q, job=job, page=page+1) }}">Next</a>{% endif %}
+  {% if page < pages %}<a class="btn2" href="{{ url_for('contacts.contacts', q=q, job=job, owner=owner, vis=vis or None, page=page+1) }}">Next</a>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

@@ -244,11 +244,18 @@ def _history(m: User, own: bool):
     sent_by_campaign = dict(db.execute(
         select(EmailMessage.campaign_id, func.count()).where(EmailMessage.user_id == m.id, EmailMessage.status == "sent")
         .group_by(EmailMessage.campaign_id)).all())
+
+    def per_campaign(cond):
+        return dict(db.execute(select(EmailMessage.campaign_id, func.count()).where(
+            EmailMessage.user_id == m.id, cond).group_by(EmailMessage.campaign_id)).all())
+    opened_by_campaign = per_campaign(EmailMessage.opened_at.is_not(None))
+    replied_by_campaign = per_campaign(EmailMessage.replied_at.is_not(None))
     messages, msg_total = service.sent_messages(db, m.id, MSG_PAGE_SIZE, (page - 1) * MSG_PAGE_SIZE)
     return render_template(
         "team/member.html", m=m, own=own, stats=service.member_stats(db, m.id),
         chart=chart.daily_bars(service.emails_per_day(db, 30, m.id)),
         campaigns=campaigns, sent_by_campaign=sent_by_campaign,
+        opened_by_campaign=opened_by_campaign, replied_by_campaign=replied_by_campaign,
         messages=messages, msg_total=msg_total, page=page, pages=max(1, -(-msg_total // MSG_PAGE_SIZE)),
         activity=service.recent_activity(db, 200, m.id), labels=service.ACTION_LABELS,
         work=service.work_days(db, m.id, 30), templates=service.member_templates(db, m.id),

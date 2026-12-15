@@ -9,7 +9,7 @@ import requests
 from sqlalchemy import func, select
 
 from contacts.models import Contact, Suppression
-from contacts.service import contact_filter
+from contacts.service import contact_filter, sendable_by
 from core.db import Session
 from sender import design, providers
 from sender.models import Campaign, EmailMessage, Sender
@@ -98,6 +98,10 @@ def check_can_send(campaign: Campaign) -> None:
                          "footer it goes at the end of every email (CAN-SPAM).")
     if providers.test_mode():
         return
+    if campaign.track_opens and urlsplit(s["app_url"]).hostname in ("localhost", "127.0.0.1", "0.0.0.0"):
+        raise ValueError(f"Open tracking is on, but APP_URL is {s['app_url']}: recipients' mail apps can't load "
+                         "the tracking image from there. Set APP_URL to the site's public address, or untick "
+                         "Track opens.")
     if s["local_url"]:
         raise ValueError(f"APP_URL is {s['app_url']}, so unsubscribe links would point to your own computer "
                          "and recipients couldn't open them. Put the site on a public address and set APP_URL.")
@@ -145,17 +149,20 @@ def taken_addresses():
                                                EmailMessage.to_email.is_not(None))
 
 
-def available_contacts(q: str = "", job: int | None = None):
-    """Query of contacts nobody on the team has emailed or queued yet (active, not opted out)."""
+def available_contacts(user_id, q: str = "", job: int | None = None, owner: int | None = None,
+                       visibility: str = ""):
+    """Query of contacts nobody on the team has emailed or queued yet (active, not opted out),
+    limited to the ones this member may email: shared contacts and their own private ones."""
     stmt = select(Contact).where(Contact.status == "active", Contact.email.not_in(select(Suppression.email)),
                                  func.lower(Contact.email).not_in(taken_addresses()))
-    return contact_filter(stmt, q, job)
+    return contact_filter(sendable_by(stmt, user_id), q, job, owner, visibility)
 
 
-def addable_contacts(campaign_id: int, q: str = "", job: int | None = None):
+def addable_contacts(campaign_id: int, user_id, q: str = "", job: int | None = None, owner: int | None = None,
+                     visibility: str = ""):
     """Available contacts that aren't in this campaign yet."""
     in_campaign = select(EmailMessage.contact_id).where(EmailMessage.campaign_id == campaign_id)
-    return available_contacts(q, job).where(Contact.id.not_in(in_campaign))
+    return available_contacts(user_id, q, job, owner, visibility).where(Contact.id.not_in(in_campaign))
 
 
 def already_emailed(db, email: str, except_message_id: int):
@@ -167,15 +174,15 @@ def already_emailed(db, email: str, except_message_id: int):
 
 
 def add_recipients(db, campaign_id: int, contact_ids=None, q: str = "", job: int | None = None,
-                   user_id=None) -> int:
+                   user_id=None, owner: int | None = None) -> int:
     """Queue the chosen contacts (or every available contact matching q/job when contact_ids is None).
     Contacts the team already emailed or queued are left out. Does not start sending."""
     if contact_ids is not None:
         if not contact_ids:
             return 0
-        stmt = addable_contacts(campaign_id).where(Contact.id.in_(contact_ids))
+        stmt = addable_contacts(campaign_id, user_id).where(Contact.id.in_(contact_ids))
     else:
-        stmt = addable_contacts(campaign_id, q, job)
+        stmt = addable_contacts(campaign_id, user_id, q, job, owner)
     rows = db.execute(stmt.with_only_columns(Contact.id, Contact.email)).all()
     seen = set()
     for cid, email in rows:

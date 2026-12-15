@@ -62,9 +62,20 @@ def reach_links(c) -> list[dict]:
     return out
 
 
-def save_contacts(db, contacts: list[dict], source="contactout", fetch_job_id=None, added_by=None) -> dict:
-    """Add new contacts; refresh details of existing ones; skip opted-out emails."""
-    added = skipped_existing = skipped_suppressed = 0
+VISIBILITIES = ("private", "shared")
+
+
+def save_contacts(db, contacts: list[dict], source="contactout", fetch_job_id=None, added_by=None,
+                  visibility: str | None = None) -> dict:
+    """Add new contacts; skip opted-out emails.
+
+    Each address belongs to the member who added it first. Adding it again (CSV, by hand or a fetch):
+    - by the same member refreshes its details (and sets visibility, if given);
+    - by anyone else is refused, private or shared ("skipped_taken").
+    visibility: "private" | "shared"; None keeps an existing contact's setting and makes new ones shared."""
+    if visibility not in VISIBILITIES:
+        visibility = None
+    added = skipped_existing = skipped_suppressed = skipped_taken = 0
     seen = set()
     for c in contacts:
         email = (c.get("email") or "").strip().lower()
@@ -84,7 +95,12 @@ def save_contacts(db, contacts: list[dict], source="contactout", fetch_job_id=No
             details["profile_json"] = json.dumps(c["profile"])
 
         existing = db.scalar(select(Contact).where(Contact.email == email))
+        if existing and existing.added_by != added_by:
+            skipped_taken += 1  # someone else already added it: leave their contact untouched
+            continue
         if existing:
+            if visibility:
+                existing.visibility = visibility
             # Refresh profile info, never touch status/opt-outs.
             for k, v in details.items():
                 setattr(existing, k, v)
@@ -96,11 +112,45 @@ def save_contacts(db, contacts: list[dict], source="contactout", fetch_job_id=No
             db.add(Contact(
                 email=email, full_name=c.get("full_name"), title=c.get("title"), company=c.get("company"),
                 location=c.get("location"), linkedin_url=c.get("linkedin_url") or None,
-                source=source, fetch_job_id=fetch_job_id, added_by=added_by, **details,
+                source=source, fetch_job_id=fetch_job_id, added_by=added_by,
+                visibility=visibility or "shared", **details,
             ))
             added += 1
     db.commit()
-    return {"added": added, "skipped_existing": skipped_existing, "skipped_suppressed": skipped_suppressed}
+    return {"added": added, "skipped_existing": skipped_existing, "skipped_suppressed": skipped_suppressed,
+            "skipped_taken": skipped_taken}
+
+
+def import_message(r: dict) -> str:
+    """One line describing a save_contacts() result for the pages."""
+    parts = [f"{r['skipped_existing']} you already had (details updated)"] if r["skipped_existing"] else []
+    if r["skipped_taken"]:
+        parts.append(f"{r['skipped_taken']} already added by another member (not added again)")
+    if r["skipped_suppressed"]:
+        parts.append(f"{r['skipped_suppressed']} opted out")
+    return f"Imported {r['added']} new contacts" + (f" ({'; '.join(parts)})." if parts else ".")
+
+
+def visible_to(stmt, user):
+    """Contacts a member may see: shared ones and their own private ones. Admins see all."""
+    if user is not None and user.is_admin:
+        return stmt
+    return sendable_by(stmt, user.id if user is not None else None)
+
+
+def sendable_by(stmt, user_id):
+    """Contacts a member may email: shared ones and their own private ones (admins included, so an admin
+    never uses up a member's private leads by accident)."""
+    return stmt.where(or_(Contact.visibility == "shared", Contact.added_by == user_id))
+
+
+def can_see(user, c) -> bool:
+    return user.is_admin or c.visibility == "shared" or c.added_by == user.id
+
+
+def can_manage(user, c) -> bool:
+    """Edit, delete or change visibility: the member who added it, or an admin."""
+    return user.is_admin or c.added_by == user.id
 
 
 def suppress_email(db, email: str, reason: str):
@@ -121,8 +171,12 @@ def is_suppressed(db, email: str) -> bool:
     return db.scalar(select(Suppression.id).where(Suppression.email == email.strip().lower())) is not None
 
 
-def contact_filter(stmt, q: str = "", job: int | None = None):
-    """Search by text and/or the fetch job a contact came from."""
+def contact_filter(stmt, q: str = "", job: int | None = None, owner: int | None = None, visibility: str = ""):
+    """Search by text, the fetch job a contact came from, who added it and/or private/shared."""
+    if owner:
+        stmt = stmt.where(Contact.added_by == owner)
+    if visibility in VISIBILITIES:
+        stmt = stmt.where(Contact.visibility == visibility)
     if job:
         stmt = stmt.where(Contact.fetch_job_id == job)
     if q:

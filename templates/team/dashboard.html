@@ -15,7 +15,7 @@
   <h2>Members</h2>
   <p class="muted" style="margin-top:0">Click a member to see their own work history: what they did each day, emails sent, campaigns, templates and every action.</p>
   <table>
-    <tr><th>Member</th><th>Role</th><th>Status</th><th>Last login</th><th>Emails sent</th><th>Last 30 days</th><th>Queued</th><th>Campaigns</th><th>Templates</th><th>Fetches</th><th>Contacts added</th><th></th></tr>
+    <tr><th>Member</th><th>Role</th><th>Status</th><th>Last login</th><th>Emails sent</th><th>Opened</th><th>Replied</th><th>Last 30 days</th><th>Queued</th><th>Campaigns</th><th>Templates</th><th>Fetches</th><th>Contacts added</th><th></th></tr>
     {% for m, s in members %}
     <tr>
       <td><a href="{{ url_for('team.member_detail', user_id=m.id) }}">{{ m.label }}</a>{% if m.name %}<br><span class="muted">{{ m.email }}</span>{% endif %}
@@ -24,8 +24,8 @@
       <td><span class="badge">{{ m.state }}</span>
         {% if m.state == "invited" %}<div><input type="text" readonly value="{{ invite_base }}{{ m.invite_token }}" onclick="this.select()" style="font-size:11px;margin-top:4px;min-width:220px"></div>{% endif %}</td>
       <td class="muted">{{ m.last_login_at|dt or "never" }}</td>
-      <td>{{ s["Emails sent"] }}</td><td>{{ s["Sent, last 30 days"] }}</td><td>{{ s["Waiting in queue"] }}</td>
-      <td>{{ s["Campaigns"] }}</td><td>{{ s["Templates saved"] }}</td><td>{{ s["Fetches"] }}</td><td>{{ s["Contacts added"] }}</td>
+      <td>{{ s["Emails sent"] }}</td><td>{{ s["Opened"] }}</td><td>{{ s["Replied"] }}</td><td>{{ s["Sent, last 30 days"] }}</td><td>{{ s["Waiting in queue"] }}</td>
+      <td>{{ s["Campaigns"] }}</td><td>{{ s["Templates saved"] }}</td><td>{{ s["Fetches"] }}</td><td><a href="{{ url_for('contacts.contacts', owner=m.id) }}">{{ s["Contacts added"] }}</a>{% if s["Private contacts"] %}<br><span class="muted small">{{ s["Private contacts"] }} private</span>{% endif %}</td>
       <td style="text-align:right">{% if m.id != current_user.id %}
         <form class="inline" method="post" action="{{ url_for('team.member_op', user_id=m.id, op='delete') }}"
               onsubmit="return confirm('Delete {{ m.email }}? Their login and senders are removed. Emails they already sent are kept.');">

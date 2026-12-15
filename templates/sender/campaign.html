@@ -34,6 +34,14 @@
     <div class="row" style="gap:6px">
       {% for s in ["queued", "sent", "logged", "failed", "skipped", "bounced", "invalid"] %}{% if counts.get(s) or s in ("queued", "sent") %}<span class="badge">{{ s }}: {{ counts.get(s, 0) }}</span>{% endif %}{% endfor %}
     </div>
+    {% if track.sent %}
+    <div class="row" style="gap:6px">
+      <span class="badge">replied: {{ track.replied }}{% if track.reply_rate is not none %} ({{ track.reply_rate }}%){% endif %}</span>
+      {% if track.tracked %}<span class="badge" title="Real opens: loaded later than a minute after sending, not by a scanner">opened: {{ track.opened }} of {{ track.tracked }} ({{ track.open_rate }}%)</span>
+      {% if track.auto_only %}<span class="badge" title="Only an automatic load (Apple Mail, a security scanner): maybe read, maybe not">automatic only: {{ track.auto_only }}</span>{% endif %}
+      {% elif not c.track_opens %}<span class="muted small">Opens aren't tracked for this campaign (Edit → Track opens).</span>{% endif %}
+    </div>
+    {% endif %}
     {% if test_mode %}<p class="warn">Test mode (MAIL_DRIVER=log): emails are printed in the terminal, not sent. Set MAIL_DRIVER=live in .env to really send.</p>{% endif %}
     {% if can_send_error %}<p class="err">{{ can_send_error }}</p>{% endif %}
     {% if address_pause and not (c.error and c.sender.email in c.error) %}<p class="flash error">Sending from {{ c.sender.email }} is paused: {{ address_pause }}
@@ -79,24 +87,25 @@
         <option value="">All fetches</option>
         {% for j in jobs %}<option value="{{ j.id }}" {% if job == j.id %}selected{% endif %}>Fetch: {{ j.name }}</option>{% endfor %}
       </select>
+      <label class="row" style="gap:4px;white-space:nowrap"><input type="checkbox" name="mine" value="1" style="width:auto" {% if mine %}checked{% endif %}> Only my contacts</label>
       <input type="text" name="q" value="{{ q }}" placeholder="Search name, email, company, title…" style="width:260px">
       <button class="btn2">Filter</button>
-      {% if q or job %}<a href="{{ url_for('sender.campaign_detail', campaign_id=c.id) }}" class="muted">Clear</a>{% endif %}
+      {% if q or job or mine %}<a href="{{ url_for('sender.campaign_detail', campaign_id=c.id) }}" class="muted">Clear</a>{% endif %}
     </form>
   </div>
 
   {% if not candidates %}
-    <p class="muted">No contacts to add{% if q or job %} for this filter{% endif %}.</p>
+    <p class="muted">No contacts to add{% if q or job or mine %} for this filter{% endif %}.</p>
   {% else %}
   <form method="post" action="{{ url_for('sender.campaign_op', campaign_id=c.id, op='add') }}" id="pickForm">
-    <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="job" value="{{ job or '' }}">
+    <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="job" value="{{ job or '' }}"><input type="hidden" name="mine" value="{{ '1' if mine else '' }}">
     <table>
       <tr><th><input type="checkbox" id="pickAll" title="Tick all on this page"></th>
         <th>Email</th><th>Name</th><th>Title</th><th>Company</th><th>Location</th></tr>
       {% for p in candidates %}
       <tr>
         <td><input type="checkbox" name="contact_ids" value="{{ p.id }}" class="pick"></td>
-        <td>{% if current_user.is_admin %}<a href="{{ url_for('contacts.contact_detail', contact_id=p.id) }}">{{ p.email }}</a>{% else %}{{ p.email }}{% endif %}</td>
+        <td><a href="{{ url_for('contacts.contact_detail', contact_id=p.id) }}">{{ p.email }}</a> {% if p.visibility == "private" %}<span class="badge" title="Private: only you can see and email it">only me</span>{% endif %}</td>
         <td>{{ p.full_name or "" }}</td><td>{{ p.title or "" }}</td><td>{{ p.company or "" }}</td>
         <td class="muted">{{ p.location or "" }}</td>
       </tr>
@@ -105,15 +114,15 @@
     <div class="row" style="margin-top:12px">
       <button class="btn">Add ticked contacts</button>
       {% if pages > 1 %}
-        {% if page > 1 %}<a class="btn2" href="{{ url_for('sender.campaign_detail', campaign_id=c.id, q=q or None, job=job, page=page-1) }}">Previous</a>{% endif %}
+        {% if page > 1 %}<a class="btn2" href="{{ url_for('sender.campaign_detail', campaign_id=c.id, q=q or None, job=job, mine=mine or None, page=page-1) }}">Previous</a>{% endif %}
         <span class="muted">Page {{ page }} of {{ pages }}</span>
-        {% if page < pages %}<a class="btn2" href="{{ url_for('sender.campaign_detail', campaign_id=c.id, q=q or None, job=job, page=page+1) }}">Next</a>{% endif %}
+        {% if page < pages %}<a class="btn2" href="{{ url_for('sender.campaign_detail', campaign_id=c.id, q=q or None, job=job, mine=mine or None, page=page+1) }}">Next</a>{% endif %}
       {% endif %}
     </div>
   </form>
   <form method="post" action="{{ url_for('sender.campaign_op', campaign_id=c.id, op='add-all') }}">
-    <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="job" value="{{ job or '' }}">
-    <button class="btn2">Add all {{ pick_total }} {% if q or job %}matching {% endif %}contacts</button>
+    <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="job" value="{{ job or '' }}"><input type="hidden" name="mine" value="{{ '1' if mine else '' }}">
+    <button class="btn2">Add all {{ pick_total }} {% if q or job or mine %}matching {% endif %}contacts</button>
   </form>
   {% endif %}
 </section>
@@ -123,11 +132,14 @@
   {% if not messages %}<p class="muted">None yet. Choose recipients above.</p>{% else %}
   <form method="post" action="{{ url_for('sender.campaign_op', campaign_id=c.id, op='remove') }}">
     <table>
-      <tr><th></th><th>Email</th><th>Name</th><th>Status</th><th>Added by</th><th>Sent</th><th>Error</th></tr>
+      <tr><th></th><th>Email</th><th>Name</th><th>Status</th><th>Opened</th><th>Replied</th><th>Added by</th><th>Sent</th><th>Error</th></tr>
       {% for m in messages %}
       <tr><td>{% if m.status == "queued" %}<input type="checkbox" name="message_ids" value="{{ m.id }}">{% endif %}</td>
         <td>{{ m.contact.email }}</td><td>{{ m.contact.full_name or "" }}</td>
-        <td><span class="badge">{{ m.status }}</span></td><td class="muted">{{ users[m.user_id].label if m.user_id in users else "" }}</td><td class="muted">{{ m.sent_at|dt }}</td>
+        <td><span class="badge">{{ m.status }}</span></td>
+        <td class="muted" style="white-space:nowrap">{% if m.opened_at %}{{ m.opened_at|dt }}{% if m.open_count > 1 %} ({{ m.open_count }}×){% endif %}{% elif m.auto_opened_at %}<span title="Loaded automatically (Apple Mail or a scanner): maybe read, maybe not">automatic</span>{% elif m.track_token %}—{% endif %}</td>
+        <td style="white-space:nowrap">{% if m.replied_at %}<span class="badge">replied</span> <span class="muted">{{ m.replied_at|dt }}</span>{% endif %}</td>
+        <td class="muted">{{ users[m.user_id].label if m.user_id in users else "" }}</td><td class="muted">{{ m.sent_at|dt }}</td>
         <td class="err">{{ m.error or "" }}</td></tr>
       {% endfor %}
     </table>

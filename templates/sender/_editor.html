@@ -31,6 +31,11 @@
       <p class="hint">**bold**, *italic*, [link text](https://…), "# " heading, "- " list. Formatting shows in designed emails;
         plain-text emails keep it as typed.</p></div>
 
+    <label class="row" style="gap:6px;align-items:flex-start"><input type="checkbox" name="track_opens" value="1" style="width:auto;margin-top:3px" {% if v.track_opens %}checked{% endif %}>
+      <span><b>Track opens</b> <span class="muted">(adds an invisible image; plain-text emails are then sent with a plain-looking HTML version)</span><br>
+      <span class="hint" style="margin:0">Opens are only a rough guide: Apple Mail opens every email by itself, Outlook often blocks images.
+        Tracking images can also make cold email look more like bulk mail, so leave this off for new sending addresses. Replies are tracked either way.</span></span></label>
+
     <fieldset class="design">
       <legend>Email style</legend>
       <div class="checks">

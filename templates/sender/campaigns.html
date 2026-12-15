@@ -52,22 +52,23 @@
         <option value="">All fetches</option>
         {% for j in jobs %}<option value="{{ j.id }}" {% if job == j.id %}selected{% endif %}>Fetch: {{ j.name }}</option>{% endfor %}
       </select>
+      <label class="row" style="gap:4px;white-space:nowrap"><input type="checkbox" name="mine" value="1" style="width:auto" {% if mine %}checked{% endif %}> Only my contacts</label>
       <input type="text" name="q" value="{{ q }}" placeholder="Search name, email, company, title…" style="width:260px">
       <button class="btn2">Filter</button>
-      {% if q or job %}<a href="{{ url_for('sender.campaigns') }}" class="muted">Clear</a>{% endif %}
+      {% if q or job or mine %}<a href="{{ url_for('sender.campaigns') }}" class="muted">Clear</a>{% endif %}
     </form>
   </div>
   <p class="muted">Each address is emailed only once by the whole team. Once someone queues or sends to an address, it disappears from this list and from every campaign's picker.
     Tick the people you want, choose one of your campaigns at the bottom, and click <b>Add to campaign</b>.</p>
   {% if not available %}
-    <p class="muted">No addresses available{% if q or job %} for this filter{% endif %}.</p>
+    <p class="muted">No addresses available{% if q or job or mine %} for this filter{% endif %}.</p>
   {% else %}
   <form method="post" action="{{ url_for('sender.add_to_campaign') }}" id="pickForm">
   <table>
     <tr><th><input type="checkbox" id="pickAll" title="Tick all on this page"></th>
       <th>Email</th><th>Name</th><th>Title</th><th>Company</th><th>Location</th><th>Added</th></tr>
     {% for p in available %}
-    <tr><td><input type="checkbox" name="contact_ids" value="{{ p.id }}" class="pick"></td><td>{% if current_user.is_admin %}<a href="{{ url_for('contacts.contact_detail', contact_id=p.id) }}">{{ p.email }}</a>{% else %}{{ p.email }}{% endif %}</td>
+    <tr><td><input type="checkbox" name="contact_ids" value="{{ p.id }}" class="pick"></td><td><a href="{{ url_for('contacts.contact_detail', contact_id=p.id) }}">{{ p.email }}</a> {% if p.visibility == "private" %}<span class="badge" title="Private: only you can see and email it">only me</span>{% endif %}</td>
       <td>{{ p.full_name or "" }}</td><td>{{ p.title or "" }}</td><td>{{ p.company or "" }}</td>
       <td class="muted">{{ p.location or "" }}</td><td class="muted" style="white-space:nowrap">{{ p.created_at|dt("%Y-%m-%d") }}</td></tr>
     {% endfor %}
@@ -87,9 +88,9 @@
   </form>
   {% if pages > 1 %}
   <div class="row">
-    {% if page > 1 %}<a class="btn2" href="{{ url_for('sender.campaigns', q=q or None, job=job, page=page-1) }}">Previous</a>{% endif %}
+    {% if page > 1 %}<a class="btn2" href="{{ url_for('sender.campaigns', q=q or None, job=job, mine=mine or None, page=page-1) }}">Previous</a>{% endif %}
     <span class="muted">Page {{ page }} of {{ pages }}</span>
-    {% if page < pages %}<a class="btn2" href="{{ url_for('sender.campaigns', q=q or None, job=job, page=page+1) }}">Next</a>{% endif %}
+    {% if page < pages %}<a class="btn2" href="{{ url_for('sender.campaigns', q=q or None, job=job, mine=mine or None, page=page+1) }}">Next</a>{% endif %}
   </div>
   {% endif %}
   {% endif %}

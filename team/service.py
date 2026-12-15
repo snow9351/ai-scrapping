@@ -83,6 +83,14 @@ def member_stats(db, user_id: int) -> dict:
         "Templates saved": _count(db, select(CampaignTemplate.id).where(CampaignTemplate.user_id == user_id)),
         "Fetches": _count(db, select(FetchJob.id).where(FetchJob.user_id == user_id)),
         "Contacts added": _count(db, select(Contact.id).where(Contact.added_by == user_id)),
+        "Opened": _count(db, select(EmailMessage.id).where(EmailMessage.user_id == user_id,
+                                                            EmailMessage.status == "sent",
+                                                            EmailMessage.opened_at.is_not(None))),
+        "Replied": _count(db, select(EmailMessage.id).where(EmailMessage.user_id == user_id,
+                                                             EmailMessage.status == "sent",
+                                                             EmailMessage.replied_at.is_not(None))),
+        "Private contacts": _count(db, select(Contact.id).where(Contact.added_by == user_id,
+                                                               Contact.visibility == "private")),
     }
 
 

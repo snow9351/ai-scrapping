@@ -18,6 +18,13 @@
       {% if c.linkedin_url %} · <a href="{{ c.linkedin_url }}" target="_blank" rel="noreferrer">LinkedIn</a>{% endif %}
       {% for r in reach %} · {% if r.href %}<a href="{{ r.href }}" target="_blank" rel="noreferrer">{{ r.label }}</a>{% else %}{{ r.label }}: {{ r.text }}{% endif %}{% endfor %}</p>
     <p class="muted" style="margin:4px 0">{{ [c.industry, c.seniority, c.job_function]|select|join(" · ") }}</p>
+    <p class="muted" style="margin:4px 0">Added by {{ owner.label if owner else "—" }} on {{ c.created_at|dt("%Y-%m-%d") }} ·
+      {% if c.visibility == "private" %}<span class="badge">only {{ "you" if c.added_by == current_user.id else (owner.label if owner else "the owner") }}</span>{% else %}<span class="badge">shared with team</span>{% endif %}
+      {% if can_manage %}
+      <form class="inline" method="post" action="{{ url_for('contacts.change_contact', contact_id=c.id, op='shared' if c.visibility == 'private' else 'private') }}">
+        <input type="hidden" name="back" value="{{ request.path }}">
+        <button class="link">{{ "Share with team" if c.visibility == "private" else "Make private" }}</button></form>
+      {% endif %}</p>
   </div>
 </section>
 
@@ -33,6 +40,7 @@
   {% else %}<p class="muted" style="margin:0">No phone, chat or website saved yet.</p>{% endif %}
   {% if c.notes %}<div><span class="lbl">Notes</span><p style="white-space:pre-wrap;margin:0">{{ c.notes }}</p></div>{% endif %}
 
+  {% if can_manage %}
   <details {% if not reach and not c.notes %}open{% endif %}>
     <summary>Edit details</summary>
     <form method="post" action="{{ url_for('contacts.save_details', contact_id=c.id) }}" class="stack" style="margin-top:12px">
@@ -52,6 +60,7 @@
       <p class="hint" style="margin:0">Telegram and X: the @username or a link to the profile. The email address can't be changed here.</p>
     </form>
   </details>
+  {% endif %}
 </section>
 
 {% if c.summary %}<section class="card"><h2>About</h2><p style="white-space:pre-wrap;margin:0">{{ c.summary }}</p></section>{% endif %}

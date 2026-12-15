@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from contacts.models import Contact
@@ -35,6 +35,8 @@ class Campaign(Base):
     subject: Mapped[str] = mapped_column(String(200))
     body: Mapped[str] = mapped_column(Text)  # {{name}} and {{company}} replaced per contact
     design: Mapped[str | None] = mapped_column(Text)  # JSON look (sender/design.py); None = plain text
+    template_name: Mapped[str | None] = mapped_column(String(200))  # template it was started from, if any
+    track_opens: Mapped[bool] = mapped_column(Boolean, default=False)  # add the open-tracking image (tracking.py)
     status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | sending | paused | done
     error: Mapped[str | None] = mapped_column(Text)  # why sending paused
     user_id: Mapped[int | None] = mapped_column(Integer, index=True)  # member who created it
@@ -74,6 +76,12 @@ class EmailMessage(Base):
     sender_id: Mapped[int | None] = mapped_column(Integer, index=True)  # who actually sent it (daily limits)
     user_id: Mapped[int | None] = mapped_column(Integer, index=True)  # member who added this recipient
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Tracking (sender/tracking.py). track_token is set only when the open-tracking image was added.
+    track_token: Mapped[str | None] = mapped_column(String(64), index=True)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))       # first real open
+    open_count: Mapped[int] = mapped_column(Integer, default=0)                          # real opens
+    auto_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # scanner / Apple Mail
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     campaign: Mapped[Campaign] = relationship(back_populates="messages")
     contact: Mapped[Contact] = relationship()

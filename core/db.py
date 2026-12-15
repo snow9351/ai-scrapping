@@ -54,6 +54,14 @@ _ADDED_COLUMNS = [
     ("contacts", "website", "VARCHAR(500)"),
     ("contacts", "notes", "TEXT"),
     ("senders", "postal_address", "VARCHAR(300)"),
+    ("contacts", "visibility", "VARCHAR(10) NOT NULL DEFAULT 'shared'"),
+    ("campaigns", "template_name", "VARCHAR(200)"),
+    ("campaigns", "track_opens", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("email_messages", "track_token", "VARCHAR(64)"),
+    ("email_messages", "opened_at", "DATETIME"),
+    ("email_messages", "open_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("email_messages", "auto_opened_at", "DATETIME"),
+    ("email_messages", "replied_at", "DATETIME"),
 ]
 
 
@@ -103,6 +111,8 @@ def init_db():
         # Remember each recipient's address on the message (older rows only had the contact id).
         conn.execute(text("UPDATE email_messages SET to_email = (SELECT lower(email) FROM contacts "
                           "WHERE contacts.id = email_messages.contact_id) WHERE to_email IS NULL"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_email_messages_track_token "
+                          "ON email_messages (track_token)"))
         if _senders_email_unique(conn):
             _rebuild_senders(conn)
         # Senders made before member accounts existed belong to the first admin.

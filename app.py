@@ -29,6 +29,11 @@ from team.routes import bp as team_bp  # noqa: E402
 
 def create_app() -> Flask:
     app = Flask(__name__)
+    if os.environ.get("HOST", "127.0.0.1") == "127.0.0.1":
+        # Only Caddy (on this machine) can reach the app: take the visitor's real IP from its
+        # X-Forwarded-For header, so the wrong-password lockout is per visitor, not for everyone.
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
     # Sessions are signed with SECRET_KEY; without a fixed one everyone is logged out on restart.
     app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
     app.add_template_filter(fmt_dt, "dt")

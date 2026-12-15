@@ -74,10 +74,19 @@ static/                stylesheet
 |---|---|
 | Dashboard (admins) | Team totals, emails sent per day, every member with their numbers, recent activity, **Add a member**. Click a member for their own chart, campaigns and full history. |
 | Scraper | ContactOut credits, the **Start a fetch** form, fetch jobs with Pause/Resume/Stop. |
-| Contacts | Search, add by hand, import CSV, opt out and delete. Click an email to see the full profile. |
+| Contacts (everyone) | Search, add by hand, import CSV (for example a ContactOut export), opt out and delete. Click an email to see the full profile. Filter by who added a contact and by private/shared. |
 | Campaigns | Every address the team can still send to, and your campaigns. Open one, tick recipients, **Start sending**. |
 | Senders | Your From accounts: Gmail (App Password) or Brevo, with Reply-To and a daily limit. **Test login** checks the password. |
 | /unsubscribe/&lt;token&gt; | Public opt-out page linked from every email. |
+
+## Private and shared contacts
+
+- When a member imports a CSV or adds an address, they choose **Only me** or **Share with team**. The owner can switch it later on the contact's page.
+- **Only me:** only that member sees the contact and can email it. Admins see it on the Contacts page and in the member's numbers, but it never appears in anyone else's recipient picker, admins included, so nobody uses up a member's leads by accident.
+- **Shared:** everyone sees it and can email it.
+- **Each address belongs to whoever added it first.** If anyone else imports or types it again, private or shared, it is skipped ("already added by another member"). Importing your own address again only refreshes its details.
+- Only the owner or an admin can edit, delete or change a contact's visibility. Anyone who can see a contact can opt it out.
+- Admins see per member on the Dashboard: contacts added (and how many are private), emails sent, campaigns and templates. Each member's page lists their campaigns with the subject and the template each one was started from.
 
 ## Sending
 
@@ -88,6 +97,13 @@ static/                stylesheet
 - **Speed:** each sender address waits a random `SEND_GAP_MIN_SECONDS`–`SEND_GAP_MAX_SECONDS` after every email (with an occasional 5–15 minute break), and recipients go out in random order, so sending looks like a person rather than a bot. `SEND_RATE_PER_MINUTE` caps all senders together. Each sender's daily limit counts the last 24 hours. New addresses warm up (`WARMUP_START`, `WARMUP_STEP`), and each day's emails are spread over `SEND_SPREAD_HOURS` hours.
 - **Deliverability** (Senders > Details & test email): SPF/DKIM/DMARC check of the sender's domain, test emails that report Inbox/Spam and the SPF/DKIM/DMARC result when sent to a team Gmail inbox, health numbers for the last 7 days and a delivery log with every SMTP error in full. Gmail errors are handled by type: a non-existent address is opted out, Gmail's daily limit pauses the address for 24 hours, a spam rejection pauses it until someone clicks Resume, and more than 5% bounces pauses it too. The app reads each sender's inbox read-only (`MAILBOX_CHECKS`) to pick up Gmail's bounce reports and "unsubscribe" replies. Nothing can guarantee the Inbox: Gmail decides that.
 - **Opt-outs** (unsubscribed, bounced, no mail server) are kept automatically and never emailed again; admins can also opt a contact out on the Contacts page. Duplicates are checked by email address, so a deleted and re-imported contact is still never emailed twice.
+
+## Opens and replies
+
+- **Replies** are tracked for every campaign. The inbox reader checks each Gmail sender's inbox (read-only) and marks an email **replied** when an answer arrives, matched by the email's ID (`In-Reply-To` / `References`), or else by the sender's address. Out-of-office and other automatic answers don't count.
+- **Opens** are tracked only for campaigns with **Track opens** ticked (off by default). Each email gets an invisible image at `APP_URL/o/<code>.gif`; plain-text campaigns are then also sent with a plain-looking HTML version. Needs a public `APP_URL` (https://go.jrati.tech).
+- Opens are a rough guide: Apple Mail loads every image by itself, Outlook often blocks images. An image loaded within a minute of sending, or by a security scanner, counts as **automatic**, not as a real open. Tracking images can hurt deliverability for cold email, so leave it off for new sending addresses.
+- Shown on the campaign page (per recipient and in total), in each member's history, and on the admin Dashboard.
 
 ## Notes
 

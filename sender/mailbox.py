@@ -3,6 +3,7 @@
   - bounce reports ("Mail Delivery Subsystem")  -> the email is marked bounced, the address opted out
   - "unsubscribe" replies (also what Gmail's own Unsubscribe button sends when UNSUBSCRIBE_BY=reply)
                                                 -> the person is opted out
+  - replies to campaign emails                  -> the email is marked replied (sender/tracking.py)
   - test emails sent to a team mailbox          -> did it land in Inbox or Spam, and what SPF/DKIM/DMARC said
 
 Gmail accepts almost every email at sending time and reports a non-existent address minutes later
@@ -18,14 +19,14 @@ import re
 import threading
 import time
 from datetime import timedelta
-from email.utils import parseaddr
+from email.utils import parseaddr, parsedate_to_datetime
 
 from sqlalchemy import select
 
 from contacts.service import is_suppressed, suppress_email
 from core.db import Session
 from sender import deliverability as dlv
-from sender import providers
+from sender import providers, tracking
 from sender.models import DeliveryEvent, EmailMessage, Sender, TestEmail
 
 log = logging.getLogger("outreach.mailbox")
@@ -203,11 +204,60 @@ def handle_reply(db, address: str, msg) -> bool:
     return True
 
 
+# ---------------------------------------------------------------- replies
+
+MAX_REPLY_SCAN = 500  # newest emails looked at per inbox and scan
+_REPLY_FIELDS = "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE IN-REPLY-TO REFERENCES AUTO-SUBMITTED " \
+                "X-AUTOREPLY X-AUTORESPOND PRECEDENCE)])"
+_AUTO_SUBJECT = re.compile(r"^(automatic reply|auto[- ]?reply|out of (the )?office|autoreply|"
+                           r"delivery status notification|undeliverable|returned mail)", re.I)
+
+
+def is_auto_reply(h) -> bool:
+    """Out-of-office and other machine-written answers don't count as replies."""
+    if (h.get("Auto-Submitted") or "no").strip().lower() != "no":
+        return True
+    if h.get("X-Autoreply") or h.get("X-Autorespond"):
+        return True
+    if (h.get("Precedence") or "").strip().lower() in ("auto_reply", "bulk", "junk", "list"):
+        return True
+    return bool(_AUTO_SUBJECT.match((h.get("Subject") or "").strip()))
+
+
+def handle_incoming(db, address: str, h) -> bool:
+    """Mark the campaign email this incoming email answers as replied. True if one was newly marked."""
+    who = parseaddr(h.get("From") or "")[1].lower()
+    if not who or who == address or who.split("@")[0] in ("mailer-daemon", "postmaster") or is_auto_reply(h):
+        return False
+    sent = tracking.find_replied(db, dlv.same_address_ids(address), who, tracking.referenced_ids(h))
+    if sent is None:
+        return False
+    try:
+        when = parsedate_to_datetime(h.get("Date")) if h.get("Date") else None
+    except (TypeError, ValueError):
+        when = None
+    if tracking.mark_replied(sent, when):
+        db.commit()
+        return True
+    return False
+
+
+def scan_replies(imap, db, address: str, since: str) -> int:
+    uids = _uids(imap, "INBOX", "SINCE", since)[-MAX_REPLY_SCAN:]
+    found = 0
+    for i in range(0, len(uids), 100):
+        typ, data = imap.uid("FETCH", b",".join(uids[i:i + 100]), _REPLY_FIELDS)
+        for item in data or []:
+            if isinstance(item, tuple) and handle_incoming(db, address, email.message_from_bytes(item[1])):
+                found += 1
+    return found
+
+
 # ---------------------------------------------------------------- scanning
 
 def scan_mailbox(db, address: str, password: str) -> dict:
-    """Look through one inbox (read-only). Returns {"bounces": n, "optouts": n}."""
-    result = {"bounces": 0, "optouts": 0}
+    """Look through one inbox (read-only). Returns {"bounces": n, "optouts": n, "replies": n}."""
+    result = {"bounces": 0, "optouts": 0, "replies": 0}
     st = dlv.state(db, address)
     try:
         imap = connect(address, password)
@@ -228,6 +278,7 @@ def scan_mailbox(db, address: str, password: str) -> dict:
             msg = _fetch(imap, uid)
             if msg and handle_reply(db, address, msg):
                 result["optouts"] += 1
+        result["replies"] = scan_replies(imap, db, address, since)
         st.mailbox_error = None
     except (imaplib.IMAP4.error, OSError) as e:
         st.mailbox_error = f"Inbox check stopped early: {e}"
@@ -238,8 +289,9 @@ def scan_mailbox(db, address: str, password: str) -> dict:
             pass
     st.mailbox_checked_at = dlv.utcnow()
     db.commit()
-    if result["bounces"] or result["optouts"]:
-        log.info("inbox %s: %d bounces, %d opt-out replies", address, result["bounces"], result["optouts"])
+    if any(result.values()):
+        log.info("inbox %s: %d bounces, %d opt-out replies, %d new replies", address, result["bounces"],
+                 result["optouts"], result["replies"])
     return result
 
 

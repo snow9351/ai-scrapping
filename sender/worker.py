@@ -23,7 +23,8 @@ from core.db import Session
 from sender import deliverability as dlv
 from sender import providers
 from sender.models import Campaign, EmailMessage, Sender
-from sender.service import already_emailed, check_can_send, daily_used, render_email
+from sender import tracking
+from sender.service import already_emailed, check_can_send, compliance_settings, daily_used, render_email
 
 log = logging.getLogger("outreach.sender")
 _lock = threading.Lock()
@@ -171,6 +172,9 @@ def _send_one(db, campaign: Campaign, sender: Sender, msg: EmailMessage) -> bool
     text, html, unsub = render_email(campaign.body, campaign.design, c.full_name, c.company, c.unsubscribe_token,
                                      sender.from_name, sender.reply_to or sender.email, campaign.subject,
                                      postal_address=sender.postal_address)
+    if campaign.track_opens:
+        msg.track_token = msg.track_token or tracking.new_token()
+        html = tracking.add_pixel(html, text, tracking.pixel_url(compliance_settings()["app_url"], msg.track_token))
     r = providers.send(providers.Email(
         to=c.email, to_name=c.full_name, from_name=sender.from_name, from_address=sender.email,
         reply_to=sender.reply_to, subject=campaign.subject, text=text, unsubscribe_url=unsub,

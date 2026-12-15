@@ -12,6 +12,8 @@
     <td class="muted">{{ r.from }}</td>
     <td>{{ r.campaign.name }}</td>
     <td><span class="badge">{{ "sent (test)" if r.msg.status == "logged" else r.msg.status }}</span>
+      {% if r.msg.replied_at %}<span class="badge">replied</span>{% endif %}
+      {% if r.msg.opened_at %}<span class="badge" title="First opened {{ r.msg.opened_at|dt }}">opened{% if r.msg.open_count > 1 %} {{ r.msg.open_count }}×{% endif %}</span>{% elif r.msg.auto_opened_at %}<span class="muted small" title="Apple Mail or a scanner">auto-open</span>{% endif %}
       {% if r.msg.error %}<div class="err">{{ r.msg.error[:160] }}</div>{% endif %}</td>
     <td style="min-width:260px">
       <details><summary><b>{{ r.subject }}</b></summary>

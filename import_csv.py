@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from core import config  # noqa: F401  (loads .env)
-from contacts.service import parse_csv, save_contacts  # noqa: E402
+from contacts.service import import_message, parse_csv, save_contacts  # noqa: E402
 from core.db import Session, init_db  # noqa: E402
 
 if len(sys.argv) != 2:
@@ -15,5 +15,4 @@ if len(sys.argv) != 2:
 init_db()
 rows = parse_csv(Path(sys.argv[1]).read_bytes())
 r = save_contacts(Session(), rows, "csv-import")
-print(f"Imported {r['added']} new contacts ({r['skipped_existing']} already saved, "
-      f"{r['skipped_suppressed']} opted out).")
+print(import_message(r))

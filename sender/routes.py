@@ -1,5 +1,6 @@
 """Pages: /campaigns ..., /senders ..., and the public /unsubscribe/<token>."""
 import json
+import logging
 import os
 import secrets
 from datetime import timedelta
@@ -14,12 +15,14 @@ from core.db import Session
 from core.web import EMAIL_RE, form_int
 from fetcher.models import FetchJob
 from sender import deliverability as dlv
-from sender import design, mailbox, providers, service
+from sender import design, mailbox, providers, service, tracking
 from sender.models import Campaign, CampaignTemplate, DeliveryEvent, EmailMessage, Sender, TestEmail
 from sender import worker as send_worker
 from sender.providers import gmail
 from team.models import User
 from team.service import current_user_id, log_activity
+
+log = logging.getLogger("outreach.sender")
 
 bp = Blueprint("sender", __name__)
 PICK_PAGE_SIZE = 50
@@ -52,8 +55,9 @@ def campaigns():
     # Every address the team can still send to (never emailed, not queued anywhere, not opted out).
     q = request.args.get("q", "").strip()
     job = request.args.get("job", type=int)
+    mine = bool(request.args.get("mine"))
     page = max(1, request.args.get("page", 1, type=int))
-    avail = service.available_contacts(q, job)
+    avail = service.available_contacts(g.user.id, q, job, owner=g.user.id if mine else None)
     avail_total = db.scalar(select(func.count()).select_from(avail.subquery()))
     available = db.scalars(avail.order_by(Contact.id.desc())
                            .offset((page - 1) * PICK_PAGE_SIZE).limit(PICK_PAGE_SIZE)).all()
@@ -61,7 +65,7 @@ def campaigns():
         EmailMessage.status.in_(service.TAKEN_STATUSES)))
     return render_template(
         "sender/campaigns.html", campaigns=rows, senders=senders,
-        available=available, avail_total=avail_total, emailed=emailed, q=q, job=job, page=page,
+        available=available, avail_total=avail_total, emailed=emailed, q=q, job=job, mine=mine, page=page,
         pages=max(1, -(-avail_total // PICK_PAGE_SIZE)),
         jobs=db.scalars(select(FetchJob).order_by(FetchJob.id.desc()).limit(50)).all(),
         users={u.id: u for u in db.scalars(select(User))},
@@ -75,7 +79,7 @@ DEFAULT_BODY = "Hi {{name}},\n\n"
 
 def _editor_context(db, **values):
     """Everything sender/_editor.html needs. values: name, subject, body, sender_id, design (dict or None)."""
-    v = {"name": "", "subject": "", "body": DEFAULT_BODY, "sender_id": None, **values}
+    v = {"name": "", "subject": "", "body": DEFAULT_BODY, "sender_id": None, "track_opens": False, **values}
     v["design"] = design.form_values(v.get("design"))
     return {"v": v, "senders": usable_senders(db), "fonts": list(design.FONTS), "presets": design.PRESETS}
 
@@ -137,8 +141,11 @@ def create_campaign():
     name, subject, body = fields
     look = design.dumps(design.clean(request.form))
     db = Session()
+    tid = request.form.get("template_id", type=int)
+    started_from = next((t.name for t in _my_templates(db) if t.id == tid), None) if tid else None
     c = Campaign(name=name, subject=subject, body=body, design=look, sender_id=_sender_id(db),
-                 user_id=current_user_id())
+                 user_id=current_user_id(), template_name=started_from,
+                 track_opens=bool(request.form.get("track_opens")))
     db.add(c)
     saved = ""
     if request.form.get("save_template"):
@@ -190,13 +197,17 @@ def add_address():
         flash("Enter a valid email address.", "error")
         return redirect(back)
     row = {"email": email, **{k: request.form.get(k, "").strip()[:200] or None for k in ("full_name", "company")}}
-    r = save_contacts(db, [row], "manual", added_by=current_user_id())
+    r = save_contacts(db, [row], "manual", added_by=current_user_id(),
+                      visibility=request.form.get("visibility"))
     if r["skipped_suppressed"]:
         flash(f"{email} unsubscribed or is on the opt-out list, so it can't be emailed.", "error")
         return redirect(back)
+    contact = db.scalar(select(Contact).where(Contact.email == email))
+    if r["skipped_taken"] and not (contact.visibility == "shared" or contact.added_by == g.user.id):
+        flash(f"{email} was already added by another member, so you can't add it again.", "error")
+        return redirect(back)
     if r["added"]:
         log_activity("contact_added", email)
-    contact = db.scalar(select(Contact).where(Contact.email == email))
     if not campaign:
         flash(f"{email} {'added' if r['added'] else 'is already saved'}. Tick it below to add it to a campaign.", "ok")
         return redirect(back)
@@ -226,8 +237,9 @@ def campaign_detail(campaign_id):
     # Recipient picker: contacts that can still be added to this campaign.
     q = request.args.get("q", "").strip()
     job = request.args.get("job", type=int)
+    mine = bool(request.args.get("mine"))
     page = max(1, request.args.get("page", 1, type=int))
-    pick = service.addable_contacts(c.id, q, job)
+    pick = service.addable_contacts(c.id, g.user.id, q, job, owner=g.user.id if mine else None)
     pick_total = db.scalar(select(func.count()).select_from(pick.subquery()))
     candidates = db.scalars(pick.order_by(Contact.id.desc())
                             .offset((page - 1) * PICK_PAGE_SIZE).limit(PICK_PAGE_SIZE)).all()
@@ -237,9 +249,9 @@ def campaign_detail(campaign_id):
     except ValueError as e:
         can_send_error = str(e)
     return render_template(
-        "sender/campaign.html", c=c, counts=counts, messages=messages, preview=preview, preview_html=preview_html,
+        "sender/campaign.html", c=c, counts=counts, track=tracking.summary(db, campaign_id=c.id), messages=messages, preview=preview, preview_html=preview_html,
         senders=usable_senders(db),
-        candidates=candidates, pick_total=pick_total, q=q, job=job, page=page,
+        candidates=candidates, pick_total=pick_total, q=q, job=job, mine=mine, page=page,
         pages=max(1, -(-pick_total // PICK_PAGE_SIZE)), can_send_error=can_send_error,
         users={u.id: u for u in db.scalars(select(User))},
         test_mode=providers.test_mode(), used=service.daily_used(db, c.sender_id) if c.sender_id else 0,
@@ -257,7 +269,8 @@ def campaign_edit(campaign_id):
     db = Session()
     c = _get_campaign(db, campaign_id)
     return render_template("sender/campaign_edit.html", c=c, **_editor_context(
-        db, name=c.name, subject=c.subject, body=c.body, sender_id=c.sender_id, design=design.loads(c.design)))
+        db, name=c.name, subject=c.subject, body=c.body, sender_id=c.sender_id, design=design.loads(c.design),
+        track_opens=c.track_opens))
 
 
 @bp.post("/campaigns/<int:campaign_id>/edit")
@@ -273,6 +286,7 @@ def campaign_save(campaign_id):
     c.name, c.subject, c.body = fields
     c.design = design.dumps(design.clean(request.form))
     c.sender_id = _sender_id(db)
+    c.track_opens = bool(request.form.get("track_opens"))
     db.commit()
     log_activity("campaign_edited", c.name)
     flash("Message saved. Emails not sent yet will use the new version.", "ok")
@@ -284,7 +298,8 @@ def campaign_op(campaign_id, op):
     db = Session()
     campaign = _get_campaign(db, campaign_id)
     back = url_for("sender.campaign_detail", campaign_id=campaign_id,
-                   q=request.form.get("q") or None, job=request.form.get("job", type=int))
+                   q=request.form.get("q") or None, job=request.form.get("job", type=int),
+                   mine=request.form.get("mine") or None)
     if op == "add":  # ticked contacts
         ids = [int(i) for i in request.form.getlist("contact_ids") if i.isdigit()]
         if not ids:
@@ -297,7 +312,8 @@ def campaign_op(campaign_id, op):
                                               "queued them." if skipped else ""), "ok")
     elif op == "add-all":  # everyone matching the current search
         n = service.add_recipients(db, campaign_id, q=request.form.get("q", "").strip(),
-                                   job=request.form.get("job", type=int), user_id=current_user_id())
+                                   job=request.form.get("job", type=int), user_id=current_user_id(),
+                                   owner=current_user_id() if request.form.get("mine") else None)
         log_activity("recipients_added", f"{n} to {campaign.name}")
         flash(f"{n} recipients added.", "ok")
     elif op == "remove":
@@ -691,6 +707,18 @@ def delete_sender(sender_id):
     log_activity("sender_deleted", s.email)
     flash(f"Sender {s.email} deleted.", "ok")
     return redirect(url_for("sender.senders"))
+
+
+# ---------------------------------------------------------------- public open-tracking image (no password)
+
+@bp.get("/o/<token>.gif")
+def open_pixel(token):
+    try:
+        tracking.record_open(Session(), token, request.headers.get("User-Agent", ""))
+    except Exception:  # never show an error inside someone's email
+        log.exception("open tracking failed")
+    return Response(tracking.PIXEL, mimetype="image/gif", headers={
+        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"})
 
 
 # ---------------------------------------------------------------- public unsubscribe (no password)
